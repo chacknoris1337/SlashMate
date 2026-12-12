@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { strFromU8, unzipSync } from 'fflate';
+
+test('Yandex Games archive has a single root index and platform SDK bootstrap', async () => {
+  const archive = await readFile('exports/SlashMate-Yandex-Games.zip');
+  const files = unzipSync(archive);
+  assert.deepEqual(Object.keys(files), ['index.html']);
+  const html = strFromU8(files['index.html']);
+  assert.match(html, /https:\/\/yandex\.ru\/games\/sdk\/v2/);
+  assert.match(html, /window\.SLASHMATE_WS_URL = ""/);
+  assert.match(html, /LoadingAPI/);
+  assert.match(html, /GameplayAPI/);
+  assert.doesNotMatch(html, /src="\/(?:game|phaser\.min)\.js"/);
+});

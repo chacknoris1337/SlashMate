@@ -5,6 +5,7 @@ const errors = {
   replaced: 'Матч открыт в другой вкладке.',
   unavailable: 'Нет связи с сервером. Проверьте подключение.',
   standalone: 'Скачанный HTML работает офлайн. Для сетевой игры откройте SlashMate с адреса сервера.',
+  platformServer: 'Сетевой режим для этой версии игры ещё не подключён к серверу.',
 };
 
 export const denied = {
@@ -69,9 +70,17 @@ export class Online {
       this.fail('standalone');
       return;
     }
+    const serverOverride = window.SLASHMATE_WS_URL;
+    if (window.YaGames && !serverOverride) {
+      this.fail('platformServer');
+      return;
+    }
     this.status = this.ticket || this.retry ? 'recovering' : 'connecting';
-    const url = new URL('/ws', window.location.href);
-    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = new URL(serverOverride || '/ws', window.location.href);
+    if (serverOverride) {
+      if (url.protocol === 'https:') url.protocol = 'wss:';
+      else if (url.protocol === 'http:') url.protocol = 'ws:';
+    } else url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     let socket;
     try {
       socket = new WebSocket(url);
