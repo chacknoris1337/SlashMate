@@ -2,6 +2,8 @@ let sdkPromise = null;
 let gameplayActive = false;
 let loadingSignalSent = false;
 
+export const YANDEX_ELO_LEADERBOARD = 'slashmate_elo';
+
 export function initYandex() {
   if (sdkPromise) return sdkPromise;
   if (typeof window === 'undefined' || typeof window.YaGames?.init !== 'function') return Promise.resolve(null);
@@ -18,6 +20,66 @@ export function initYandex() {
       return null;
     });
   return sdkPromise;
+}
+
+export async function getYandexEloLeaderboard() {
+  const sdk = await initYandex();
+  const leaderboards = sdk?.leaderboards;
+  if (!leaderboards?.getEntries) return { ok: false, reason: 'unavailable' };
+  try {
+    const result = await leaderboards.getEntries(YANDEX_ELO_LEADERBOARD, { quantityTop: 10 });
+    return {
+      ok: true,
+      entries: Array.isArray(result?.entries) ? result.entries : [],
+      userRank: Number.isFinite(result?.userRank) ? result.userRank : 0,
+    };
+  } catch (error) {
+    console.warn('Yandex ELO leaderboard load failed', error);
+    return { ok: false, reason: 'load-failed' };
+  }
+}
+
+export async function authorizeYandexPlayer() {
+  const sdk = await initYandex();
+  if (!sdk?.getPlayer) return false;
+  try {
+    let player = await sdk.getPlayer();
+    if (player.isAuthorized?.()) return true;
+    if (!sdk.auth?.openAuthDialog) return false;
+    await sdk.auth.openAuthDialog();
+    player = await sdk.getPlayer();
+    return Boolean(player.isAuthorized?.());
+  } catch (error) {
+    console.warn('Yandex authorization failed', error);
+    return false;
+  }
+}
+
+export async function submitYandexElo(score) {
+  const sdk = await initYandex();
+  const leaderboards = sdk?.leaderboards;
+  const rating = Math.floor(Number(score));
+  if (!leaderboards?.setScore || !Number.isSafeInteger(rating) || rating < 0)
+    return { ok: false, reason: 'unavailable' };
+  try {
+    const player = await sdk.getPlayer?.();
+    if (!player?.isAuthorized?.()) return { ok: false, reason: 'unauthorized' };
+    if (sdk.isAvailableMethod && !(await sdk.isAvailableMethod('leaderboards.setScore')))
+      return { ok: false, reason: 'unavailable' };
+    let previous = -1;
+    try {
+      const entry = await leaderboards.getPlayerEntry?.(YANDEX_ELO_LEADERBOARD);
+      if (Number.isFinite(entry?.score)) previous = entry.score;
+    } catch {
+      // A new player has no entry yet; setScore will create the first one.
+    }
+    if (previous >= rating) return { ok: true, score: previous, improved: false };
+    await leaderboards.setScore(YANDEX_ELO_LEADERBOARD, rating);
+    return { ok: true, score: rating, improved: true };
+  } catch (error) {
+    console.warn('Yandex ELO leaderboard submission failed', error);
+    return { ok: false, reason: 'submit-failed' };
+  }
 }
 
 export function yandexLoadingReady() {
