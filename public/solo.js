@@ -1,6 +1,7 @@
 import { Effects } from './vfx.js';
 import { W, H, BX, BY, BW, BH, COLS, ROWS, CELL, MAX_MANA, ALL, TYPES, pickOf } from './rules.js';
 import { SFX } from './audio.js';
+import { magicText } from './typography.js';
 
 function fitIcon(img, box) {
   const w = img.frame.width,
@@ -561,23 +562,14 @@ export class SoloEffects extends Effects {
     const lp = this.add.rectangle(hw / 2, H / 2, hw, H, 0x1a0a26);
     const av = this.add.image(hw / 2, H / 2 - 36, 'av_' + ch.id).setDisplaySize(hw - 30, hw - 30);
     const af = this.add.rectangle(hw / 2, H / 2 - 36, hw - 30, hw - 30).setStrokeStyle(7, 0xb36cff);
-    const nm = this.add
-      .text(hw / 2, H - 88, ch.name, {
-        fontFamily: 'Georgia, serif',
-        fontSize: Math.min(70, Math.floor(900 / ch.name.length)) + 'px',
-        fontStyle: 'bold',
-        color: '#c27bff',
-        stroke: '#1a0630',
-        strokeThickness: 10,
-      })
-      .setOrigin(0.5);
-    try {
-      const g = nm.context.createLinearGradient(0, 0, 0, nm.height);
-      g.addColorStop(0, '#f6e6ff');
-      g.addColorStop(0.45, '#c27bff');
-      g.addColorStop(1, '#6a22d0');
-      nm.setFill(g);
-    } catch (e) {}
+    const nm = magicText(this, hw / 2, H - 88, ch.name, {
+      fontSize: Math.min(70, Math.floor(900 / ch.name.length)) + 'px',
+      color: '#c27bff',
+      stroke: '#1a0630',
+      strokeThickness: 10,
+      magicColors: ['#f6e6ff', '#c27bff', '#6a22d0'],
+      shadowColor: '#a84dff',
+    }).setOrigin(0.5);
     nm.setShadow(0, 0, '#a84dff', 20, true, true);
     this.tweens.add({ targets: nm, scale: { from: 1, to: 1.06 }, duration: 260, yoyo: true, repeat: -1 });
     const tg = this.add
@@ -596,15 +588,13 @@ export class SoloEffects extends Effects {
     pw.setOrigin(0.5, 1);
     pw.y = H / 2 + 120;
     this.tweens.add({ targets: pw, y: pw.y - 5, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    const pl = this.add
-      .text(hw + hw / 2, H / 2 + 175, 'Игрок', {
-        fontFamily: 'system-ui, sans-serif',
-        fontSize: '46px',
-        color: '#ffffff',
-        stroke: '#000',
-        strokeThickness: 6,
-      })
-      .setOrigin(0.5);
+    const pl = magicText(this, hw + hw / 2, H / 2 + 175, 'Игрок', {
+      fontSize: '46px',
+      stroke: '#182136',
+      strokeThickness: 6,
+      magicColors: ['#ffffff', '#edf2ff', '#aebddd'],
+      shadowColor: '#30466f',
+    }).setOrigin(0.5);
     const left = [lp, av, af, nm, tg],
       right = [rp, sh, pw, pl];
     root.add([...left, ...right]);
@@ -632,23 +622,13 @@ export class SoloEffects extends Effects {
     }
     this.tweens.add({ targets: cg, alpha: { from: 0.6, to: 1 }, duration: 300, yoyo: true, repeat: -1 });
     const disc = this.add.circle(W / 2, H / 2, 96, 0x07040d, 0.7);
-    const vs = this.add
-      .text(W / 2, H / 2, 'VS', {
-        fontFamily: 'Georgia, serif',
-        fontSize: '140px',
-        fontStyle: 'bold',
-        color: '#c27bff',
-        stroke: '#1a0630',
-        strokeThickness: 14,
-      })
-      .setOrigin(0.5);
-    try {
-      const g = vs.context.createLinearGradient(0, 0, 0, vs.height);
-      g.addColorStop(0, '#f6e6ff');
-      g.addColorStop(0.45, '#c27bff');
-      g.addColorStop(1, '#6a22d0');
-      vs.setFill(g);
-    } catch (e) {}
+    const vs = magicText(this, W / 2, H / 2, 'VS', {
+      fontSize: '140px',
+      stroke: '#1a0630',
+      strokeThickness: 14,
+      magicColors: ['#f6e6ff', '#c27bff', '#6a22d0'],
+      shadowColor: '#a84dff',
+    }).setOrigin(0.5);
     vs.setShadow(0, 0, '#a84dff', 26, true, true);
     root.add([disc, vs]);
     this.tweens.add({ targets: vs, scale: { from: 1, to: 1.08 }, duration: 240, yoyo: true, repeat: -1 });

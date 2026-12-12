@@ -1,5 +1,6 @@
 import { W, H, MODES } from './rules.js';
 import { makeButton } from './buttons.js';
+import { magicText } from './typography.js';
 
 const cx = W / 2,
   cy = H / 2;
@@ -16,19 +17,13 @@ function panel(scene, width, height) {
   add(scene.add.rectangle(0, 6, width + 12, height + 12, 0x0b101c));
   add(scene.add.rectangle(0, 0, width, height, 0x1b2336).setStrokeStyle(4, 0xe3b26b));
   add(scene.add.rectangle(0, 0, width - 16, height - 16).setStrokeStyle(1, 0x4d5260));
-  const text = (y, content, size, col = light, heading = false) =>
-    add(
-      scene.add
-        .text(0, y, content, {
-          fontFamily: heading ? 'Georgia, serif' : 'system-ui, sans-serif',
-          fontSize: size + 'px',
-          color: col,
-          align: 'center',
-          fontStyle: heading ? 'bold' : 'normal',
-          wordWrap: { width: width - 46 },
-        })
-        .setOrigin(0.5),
-    );
+  const text = (y, content, size, col = light, heading = false) => {
+    const style = { fontSize: size + 'px', color: col, align: 'center', wordWrap: { width: width - 46 } };
+    const label = heading
+      ? magicText(scene, 0, y, content, style).setOrigin(0.5)
+      : scene.add.text(0, y, content, { ...style, fontFamily: 'system-ui, sans-serif' }).setOrigin(0.5);
+    return add(label);
+  };
   const button = (x, y, label, cb, danger = false) =>
     makeButton(scene, x, y, 236, 54, label, cb, {
       parent: root,

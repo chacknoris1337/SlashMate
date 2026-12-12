@@ -1,16 +1,15 @@
 import { CELL, BX, BY, BW, H, W, ROWS, COLS } from './rules.js';
 import { SFX, SETTINGS } from './audio.js';
+import { magicText } from './typography.js';
 
 export class Effects extends Phaser.Scene {
   banner(text) {
-    const t = this.add
-      .text(W / 2, H / 2 - 40, text, {
-        fontFamily: 'Georgia, serif',
-        fontSize: '44px',
-        color: '#ffd166',
-        stroke: '#000',
-        strokeThickness: 8,
-      })
+    const t = magicText(this, W / 2, H / 2 - 40, text, {
+      fontSize: '44px',
+      magicColors: ['#fff4c2', '#ffd166', '#b5752d'],
+      stroke: '#211810',
+      strokeThickness: 8,
+    })
       .setOrigin(0.5)
       .setDepth(60);
     this.tweens.add({

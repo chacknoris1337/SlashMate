@@ -76,6 +76,10 @@ async function client(mobile) {
   };
   await page.goto(url);
   await page.waitForSelector('#game canvas');
+  assert.ok(
+    await page.evaluate(() => document.fonts.check('400 32px "Russo One"', 'SLASHMATE Боссы Игрок')),
+    'SlashMate display font must be loaded for Latin and Cyrillic text',
+  );
   await delay(1500);
   return data;
 }

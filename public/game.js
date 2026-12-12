@@ -36,6 +36,7 @@ import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
 import { Online, denied } from './online.js';
 import { searchPanel, matchPanel } from './online-ui.js';
+import { magicText } from './typography.js';
 
 const softSeen = {};
 function softErr(e) {
@@ -1118,17 +1119,13 @@ class Lobby extends Phaser.Scene {
         c.add(o);
         return o;
       };
-    add(
-      this.add
-        .text(W / 2, 48, 'SLASHMATE', {
-          fontFamily: 'Georgia, serif',
-          fontSize: '60px',
-          color: '#f0d9b5',
-          stroke: '#241a10',
-          strokeThickness: 10,
-        })
-        .setOrigin(0.5),
-    );
+    const logo = magicText(this, W / 2, 48, 'SLASHMATE', {
+      fontSize: '60px',
+      stroke: '#241a10',
+      strokeThickness: 10,
+    }).setOrigin(0.5);
+    logo.setShadow(0, 3, '#bc7131', 9, true, true);
+    add(logo);
     add(
       this.add
         .text(W / 2, 94, pickOf(SLOGANS), {
@@ -1307,15 +1304,13 @@ class Lobby extends Phaser.Scene {
     };
     reg(this.add.rectangle(W / 2, H / 2, 8000, 6000, 0x120508, 0.88).setInteractive(), 100);
     reg(
-      this.add
-        .text(W / 2, 40, 'Боссы', {
-          fontFamily: 'Georgia, serif',
-          fontSize: '42px',
-          color: '#ff9a9a',
-          stroke: '#000',
-          strokeThickness: 8,
-        })
-        .setOrigin(0.5),
+      magicText(this, W / 2, 40, 'Боссы', {
+        fontSize: '42px',
+        stroke: '#4a1118',
+        strokeThickness: 7,
+        magicColors: ['#fff0d0', '#ff9387', '#df454e'],
+        shadowColor: '#a51625',
+      }).setOrigin(0.5),
       101,
     );
     reg(
@@ -1408,18 +1403,7 @@ class Lobby extends Phaser.Scene {
       return o;
     };
     reg(this.add.rectangle(W / 2, H / 2, 8000, 6000, 0x05070c, 0.86).setInteractive(), 100);
-    reg(
-      this.add
-        .text(W / 2, 44, 'Режимы игры', {
-          fontFamily: 'Georgia, serif',
-          fontSize: '42px',
-          color: '#f0d9b5',
-          stroke: '#241a10',
-          strokeThickness: 8,
-        })
-        .setOrigin(0.5),
-      101,
-    );
+    reg(magicText(this, W / 2, 44, 'Режимы игры', { fontSize: '42px' }).setOrigin(0.5), 101);
     Object.keys(MODES).forEach((k, i) => {
       const m = MODES[k],
         x = W / 2 + (i % 2 ? 305 : -305),
@@ -1737,17 +1721,7 @@ class Lobby extends Phaser.Scene {
         c.add(o);
         return o;
       };
-    add(
-      this.add
-        .text(W / 2, 34, 'Мастерская', {
-          fontFamily: 'Georgia, serif',
-          fontSize: '42px',
-          color: '#f0d9b5',
-          stroke: '#241a10',
-          strokeThickness: 8,
-        })
-        .setOrigin(0.5),
-    );
+    add(magicText(this, W / 2, 34, 'Мастерская', { fontSize: '42px' }).setOrigin(0.5));
     add(
       this.add.text(36, 72, 'Жетоны: ' + tokens, {
         fontFamily: 'Georgia, serif',
@@ -2336,17 +2310,7 @@ class Lobby extends Phaser.Scene {
         c.add(o);
         return o;
       };
-    add(
-      this.add
-        .text(W / 2, 32, 'Инвентарь', {
-          fontFamily: 'Georgia, serif',
-          fontSize: '42px',
-          color: '#f0d9b5',
-          stroke: '#241a10',
-          strokeThickness: 8,
-        })
-        .setOrigin(0.5),
-    );
+    add(magicText(this, W / 2, 32, 'Инвентарь', { fontSize: '42px' }).setOrigin(0.5));
     add(
       this.add.text(36, 72, 'Колода  ' + playerDeck.length + '/' + DECK_MAX + '  (минимум ' + DECK_MIN + ')', {
         fontFamily: 'Georgia, serif',
@@ -2654,15 +2618,11 @@ class Main extends SoloEffects {
         cell.on('pointerup', () => cell.setFillStyle(col, 1));
       }
     this.add.rectangle(BX + BW / 2, BY + BH / 2, BW + 10, BH + 10).setStrokeStyle(8, 0x5b4636);
-    this.add
-      .text(BX + BW * 0.22, 20, 'SLASHMATE', {
-        fontFamily: 'Georgia, serif',
-        fontSize: '28px',
-        color: '#f0d9b5',
-        stroke: '#241a10',
-        strokeThickness: 6,
-      })
-      .setOrigin(0.5);
+    magicText(this, BX + BW * 0.22, 20, 'SLASHMATE', {
+      fontSize: '28px',
+      stroke: '#241a10',
+      strokeThickness: 6,
+    }).setOrigin(0.5);
     this.add
       .text(BX + BW / 2 + 150, 20, 'Режим: ' + MODES[this.mode].name, {
         fontFamily: 'Georgia, serif',
@@ -3309,6 +3269,9 @@ try {
     };
   }
 } catch (e) {}
+try {
+  await document.fonts.load('400 32px "Russo One"', 'SLASHMATE Боссы Игрок');
+} catch (error) {}
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
