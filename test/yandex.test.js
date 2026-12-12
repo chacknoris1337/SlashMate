@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   authorizeYandexPlayer,
   buyYandexProduct,
+  cancelYandexCloudSavePreparation,
   flushYandexCloudSave,
   getYandexEloLeaderboard,
   initYandex,
@@ -26,15 +27,19 @@ test('Yandex Games initializes once and receives loading/gameplay lifecycle call
   let cloudData = {};
   const cloudWrites = [];
   const submittedScores = [];
+  let playerGate = null;
   const sdk = {
-    getPlayer: async () => ({
-      isAuthorized: () => playerAuthorized,
-      getData: async (keys) => Object.fromEntries(keys.filter((key) => Object.hasOwn(cloudData, key)).map((key) => [key, cloudData[key]])),
-      setData: async (data, flush) => {
-        cloudWrites.push({ data, flush });
-        cloudData = { ...cloudData, ...data };
-      },
-    }),
+    getPlayer: async () => {
+      if (playerGate) await playerGate;
+      return {
+        isAuthorized: () => playerAuthorized,
+        getData: async (keys) => Object.fromEntries(keys.filter((key) => Object.hasOwn(cloudData, key)).map((key) => [key, cloudData[key]])),
+        setData: async (data, flush) => {
+          cloudWrites.push({ data, flush });
+          cloudData = { ...cloudData, ...data };
+        },
+      };
+    },
     auth: {
       openAuthDialog: async () => {
         playerAuthorized = true;
@@ -159,6 +164,18 @@ test('Yandex Games initializes once and receives loading/gameplay lifecycle call
     assert.equal(await flushYandexCloudSave(true), true);
     assert.equal(cloudData.slashmate_cloud_save_v1.values.cr_tokens_v28, '25');
     assert.equal(cloudWrites.at(-1).flush, true);
+
+    localValues.set('cr_tokens_v28', '42');
+    cloudData.slashmate_cloud_save_v1.values.cr_tokens_v28 = '999';
+    let releasePlayer;
+    playerGate = new Promise((resolve) => { releasePlayer = resolve; });
+    const pendingRestore = prepareYandexCloudSave();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    cancelYandexCloudSavePreparation();
+    releasePlayer();
+    assert.deepEqual(await pendingRestore, { ok: false, enabled: false, reason: 'cancelled' });
+    assert.equal(localValues.get('cr_tokens_v28'), '42', 'a timed-out cloud read cannot overwrite the local game after startup');
+    playerGate = null;
   } finally {
     if (original) Object.defineProperty(globalThis, 'window', original);
     else delete globalThis.window;
