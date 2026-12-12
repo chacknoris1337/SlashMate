@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { runtime } from '../scripts/runtime.js';
+import { createGameServer } from '../server/node.js';
 
-// Real WebSockets to the workerd process, not calls into the matchmaker.
+// Exercise the same standalone Node server used for public deployment.
 async function server(t) {
-  const worker = runtime();
-  t.after(() => worker.dispose());
-  return worker.ready;
+  const app = createGameServer();
+  const address = await app.listen(0, '127.0.0.1');
+  t.after(() => app.close());
+  return `http://127.0.0.1:${address.port}/`;
 }
 
 async function guest(url, first) {
@@ -59,12 +60,16 @@ async function pair(url, a, b) {
   return { white, black, id: m.id, mode: m.mode, blackTicket: n.ticket };
 }
 
-test('same origin serves Phaser, the game and only WebSocket upgrades at /ws', async (t) => {
+test('Node host serves the web app and standalone HTML beside the WebSocket queue', async (t) => {
   const url = await server(t);
   const home = await (await fetch(url)).text();
   assert.match(home, /src="\/phaser.min.js"/);
   assert.equal((await fetch(new URL('/phaser.min.js', url))).status, 200);
+  const standalone = await (await fetch(new URL('/SlashMate.html', url))).text();
+  assert.match(standalone, /autonomous|автономная/i);
+  assert.doesNotMatch(standalone, /src="\/phaser.min.js"/);
   assert.equal((await fetch(new URL('/ws', url))).status, 426);
+  assert.equal((await fetch(new URL('/health', url))).status, 200);
   assert.equal((await fetch(new URL('/server/arena.js', url))).status, 404);
 });
 

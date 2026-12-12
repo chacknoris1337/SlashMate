@@ -1,8 +1,8 @@
 import { copyFile, cp, mkdir, readdir, rm } from 'node:fs/promises';
 import './build-standalone.js';
 
-// Keep the dist directory itself: a running workerd preview holds it open,
-// including when a test or deployment rebuilds the files in another process.
+// Keep the dist directory itself: the Node host may be serving files from it
+// while another process rebuilds the generated assets.
 await mkdir('dist', { recursive: true });
 const assets = new Set([...(await readdir('public')), 'phaser.min.js']);
 for (const entry of await readdir('dist', { withFileTypes: true })) {
