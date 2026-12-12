@@ -46,3 +46,94 @@ export function setYandexGameplay(active) {
     }
   });
 }
+
+export async function showYandexRewardedVideo(onRewarded) {
+  const sdk = await initYandex();
+  if (!sdk?.adv?.showRewardedVideo)
+    return { available: false, rewarded: false };
+  return new Promise((resolve) => {
+    let rewarded = false,
+      settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      resolve({ available: true, rewarded });
+    };
+    const callbacks = {
+      onRewarded: () => {
+        if (rewarded) return;
+        rewarded = true;
+        try {
+          onRewarded?.();
+        } catch (error) {
+          console.warn("Rewarded-video callback failed", error);
+        }
+      },
+      onClose: finish,
+      onError: (error) => {
+        console.warn("Yandex rewarded video failed", error);
+        finish();
+      },
+    };
+    try {
+      const result = sdk.adv.showRewardedVideo({ callbacks });
+      result?.catch?.((error) => {
+        console.warn("Yandex rewarded video failed", error);
+        finish();
+      });
+    } catch (error) {
+      console.warn("Yandex rewarded video failed", error);
+      finish();
+    }
+  });
+}
+
+export async function buyYandexProduct(productId) {
+  if (!productId) return { ok: false, reason: "missing-id" };
+  try {
+    const sdk = await initYandex();
+    if (!sdk?.getPayments) return { ok: false, reason: "unavailable" };
+    const payments = await sdk.getPayments({ signed: true });
+    const catalog = await payments.getCatalog();
+    const products = Array.isArray(catalog)
+      ? catalog
+      : catalog?.items || catalog?.products || [];
+    if (
+      products.length &&
+      !products.some((product) => product.id === productId)
+    ) {
+      return { ok: false, reason: "product-not-found" };
+    }
+    await payments.purchase({ id: productId });
+    const purchases = await payments.getPurchases();
+    if (
+      !purchases.some(
+        (purchase) =>
+          purchase.productID === productId || purchase.id === productId,
+      )
+    ) {
+      return { ok: false, reason: "unconfirmed" };
+    }
+    return { ok: true };
+  } catch (error) {
+    console.warn("Yandex purchase failed", error);
+    return { ok: false, reason: "purchase-failed" };
+  }
+}
+
+export async function ownsYandexProduct(productId) {
+  if (!productId) return false;
+  try {
+    const sdk = await initYandex();
+    if (!sdk?.getPayments) return false;
+    const payments = await sdk.getPayments({ signed: true });
+    const purchases = await payments.getPurchases();
+    return purchases.some(
+      (purchase) =>
+        purchase.productID === productId || purchase.id === productId,
+    );
+  } catch (error) {
+    console.warn("Yandex purchase restore failed", error);
+    return false;
+  }
+}
