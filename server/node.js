@@ -2,6 +2,7 @@ import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
+import { networkInterfaces } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { Arena } from './arena.js';
@@ -149,6 +150,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const app = createGameServer();
   const address = await app.listen();
   console.log(`SlashMate Node server listening on ${address.address}:${address.port}`);
+  console.log(`This PC: http://localhost:${address.port}/SlashMate.html`);
+  const lan = Object.values(networkInterfaces())
+    .flatMap((items) => items || [])
+    .filter((item) => item.family === 'IPv4' && !item.internal && !item.address.startsWith('169.254.'));
+  for (const item of lan) console.log(`Same Wi-Fi/LAN: http://${item.address}:${address.port}/SlashMate.html`);
   for (const signal of ['SIGTERM', 'SIGINT']) {
     process.once(signal, async () => {
       await app.close();
