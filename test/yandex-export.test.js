@@ -9,8 +9,10 @@ test('Yandex Games archive has a single root index and platform SDK bootstrap', 
   assert.deepEqual(Object.keys(files), ['index.html']);
   const html = strFromU8(files['index.html']);
   assert.match(html, /https:\/\/yandex\.ru\/games\/sdk\/v2/);
-  assert.match(html, /window\.SLASHMATE_WS_URL = ""/);
+  assert.match(html, /window\.SLASHMATE_WS_URL = "wss:\/\/[^\"]+\/ws";/);
   assert.match(html, /LoadingAPI/);
   assert.match(html, /GameplayAPI/);
-  assert.doesNotMatch(html, /src="\/(?:game|phaser\.min)\.js"/);
+  assert.match(html, /slashmate_cloud_save_v1/);
+  assert.match(html, /setData/);
+  assert.doesNotMatch(html, /src="\/(?:game|bootstrap|phaser\.min)\.js"/);
 });

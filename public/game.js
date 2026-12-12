@@ -38,10 +38,17 @@ import { Online, denied } from './online.js';
 import { searchPanel, matchPanel } from './online-ui.js';
 import { magicText } from './typography.js';
 import {
+  authorizeYandexPlayer,
   buyYandexProduct,
+  enableYandexCloudSave,
+  flushYandexCloudSave,
+  getYandexEloLeaderboard,
+  isYandexCloudSaveEnabled,
   ownsYandexProduct,
   setYandexGameplay,
   showYandexRewardedVideo,
+  submitYandexElo,
+  YANDEX_ELO_LEADERBOARD,
   yandexLoadingReady,
 } from './yandex.js';
 import {
@@ -1273,6 +1280,25 @@ class Lobby extends Phaser.Scene {
         strokeThickness: 4,
       }),
     );
+    if (window.YaGames || window.ysdk) {
+      makeButton(this, W - 155, 176, 230, 50, 'Таблица ELO', () => this.openEloLeaderboard(), {
+        fill: 0x303d5b,
+        hover: 0x435b82,
+        stroke: 0x8fd3ff,
+        size: '22px',
+        parent: c,
+      });
+      makeButton(
+        this,
+        W - 155,
+        236,
+        230,
+        50,
+        isYandexCloudSaveEnabled() ? 'Облако: включено' : 'Облачные сохранения',
+        () => this.openCloudSave(),
+        { fill: 0x303d5b, hover: 0x435b82, stroke: 0x8fd3ff, size: '18px', parent: c },
+      );
+    }
     const cols = 12,
       rows = 5,
       cs = 52,
@@ -1391,6 +1417,182 @@ class Lobby extends Phaser.Scene {
       this.modal.forEach((o) => o.destroy());
       this.modal = null;
     }
+  }
+  openEloLeaderboard() {
+    if (this.modal) return;
+    const L = [];
+    this.modal = L;
+    const reg = (o, depth = 100) => {
+      o.setDepth(depth);
+      L.push(o);
+      return o;
+    };
+    reg(this.add.rectangle(W / 2, H / 2, 8000, 6000, 0x05070c, 0.88).setInteractive(), 100);
+    reg(this.add.rectangle(W / 2, H / 2, 960, 660, 0x1b2232).setStrokeStyle(5, 0x83a5d3), 101);
+    reg(this.add.rectangle(W / 2, H / 2, 944, 644).setStrokeStyle(1, 0x4d5260), 102);
+    reg(
+      magicText(this, W / 2, 88, 'Таблица ELO', { fontSize: '40px' }).setOrigin(0.5),
+      103,
+    );
+    const status = reg(
+      this.add.text(W / 2, 138, 'Загружаем таблицу Яндекс Игр…', {
+        fontSize: '20px',
+        color: '#a1d7ff',
+        align: 'center',
+        wordWrap: { width: 820 },
+      }).setOrigin(0.5),
+      103,
+    );
+    reg(this.add.text(W / 2 - 390, 190, 'МЕСТО', { fontSize: '17px', color: '#9ca9c3' }), 103);
+    reg(this.add.text(W / 2 - 260, 190, 'ИГРОК', { fontSize: '17px', color: '#9ca9c3' }), 103);
+    reg(this.add.text(W / 2 + 380, 190, 'ELO', { fontSize: '17px', color: '#9ca9c3' }).setOrigin(1, 0), 103);
+    const rows = [];
+    const note = reg(
+      this.add.text(W / 2, 548, 'Для отправки ELO войдите в аккаунт Яндекса. Публикуется лучший результат.', {
+        fontSize: '17px',
+        color: '#d5dbe6',
+        align: 'center',
+        wordWrap: { width: 820 },
+      }).setOrigin(0.5),
+      103,
+    );
+    const warning = reg(
+      this.add.text(W / 2, 577, 'Важно: текущий ELO хранится на устройстве и может быть подменён.', {
+        fontSize: '15px',
+        color: '#d2a58a',
+        align: 'center',
+      }).setOrigin(0.5),
+      103,
+    );
+    const clearRows = () => {
+      while (rows.length) {
+        const row = rows.pop();
+        const index = L.indexOf(row);
+        if (index >= 0) L.splice(index, 1);
+        row.destroy();
+      }
+    };
+    const loadRows = async () => {
+      status.setText('Загружаем таблицу Яндекс Игр…').setColor('#a1d7ff');
+      clearRows();
+      const result = await getYandexEloLeaderboard();
+      if (this.modal !== L) return;
+      if (!result.ok) {
+        status
+          .setText(`Не удалось загрузить. Создайте в кабинете Яндекс Игр лидерборд с техническим именем «${YANDEX_ELO_LEADERBOARD}».`)
+          .setColor('#ffaca8');
+        return;
+      }
+      const entries = result.entries.slice(0, 10);
+      if (!entries.length) {
+        status.setText('В таблице пока нет результатов.').setColor('#a1d7ff');
+        return;
+      }
+      status.setText('Лучшие результаты игроков Яндекс Игр').setColor('#a1d7ff');
+      entries.forEach((entry, index) => {
+        const y = 220 + index * 31;
+        const rank = Number.isFinite(entry.rank) && entry.rank > 0 ? Math.floor(entry.rank) : index + 1;
+        const name = String(entry.player?.publicName || 'Игрок').replace(/[\r\n]/g, ' ').slice(0, 28);
+        rows.push(reg(this.add.text(W / 2 - 390, y, String(rank).padStart(2, '0'), {
+          fontFamily: 'Georgia, serif', fontSize: '22px', color: rank <= 3 ? '#ffd166' : '#c4cde1',
+        }), 103));
+        rows.push(reg(this.add.text(W / 2 - 260, y, name, {
+          fontSize: '21px', color: '#f4f7fb',
+        }), 103));
+        rows.push(reg(this.add.text(W / 2 + 380, y, String(Math.max(0, Math.floor(Number(entry.score) || 0))), {
+          fontFamily: 'Georgia, serif', fontSize: '22px', color: '#8fd3ff',
+        }).setOrigin(1, 0), 103));
+      });
+    };
+    const submit = async () => {
+      note.setText('Запрашиваем вход в Яндекс…').setColor('#a1d7ff');
+      const authorized = await authorizeYandexPlayer();
+      if (this.modal !== L) return;
+      if (!authorized) {
+        note.setText('Вход не выполнен. Можно смотреть таблицу и без авторизации.').setColor('#ffaca8');
+        return;
+      }
+      note.setText(`Отправляем ваш ELO: ${elo}…`).setColor('#a1d7ff');
+      const result = await submitYandexElo(elo);
+      if (this.modal !== L) return;
+      if (!result.ok) {
+        note.setText(`Не удалось отправить результат. Проверьте лидерборд «${YANDEX_ELO_LEADERBOARD}» в кабинете.`).setColor('#ffaca8');
+      } else {
+        note.setText(result.improved ? `ELO ${result.score} отправлен в таблицу.` : `Ваш лучший результат уже ${result.score} ELO.`).setColor('#7be39a');
+      }
+      await loadRows();
+    };
+    const login = makeButton(this, W / 2 - 278, 644, 330, 48, 'Войти и отправить ELO', submit, {
+      size: '20px', fill: 0x34436b, stroke: 0x83a5d3,
+    });
+    reg(login.box, 104); reg(login.txt, 105);
+    const refresh = makeButton(this, W / 2 + 10, 644, 190, 48, 'Обновить', loadRows, { size: '20px' });
+    reg(refresh.box, 104); reg(refresh.txt, 105);
+    const close = makeButton(this, W / 2 + 300, 644, 170, 48, 'Закрыть', () => this.closeModal(), { size: '20px' });
+    reg(close.box, 104); reg(close.txt, 105);
+    void loadRows();
+  }
+  openCloudSave() {
+    if (this.modal) return;
+    const L = [];
+    this.modal = L;
+    const reg = (o, depth = 100) => {
+      o.setDepth(depth);
+      L.push(o);
+      return o;
+    };
+    reg(this.add.rectangle(W / 2, H / 2, 8000, 6000, 0x05070c, 0.88).setInteractive(), 100);
+    reg(this.add.rectangle(W / 2, H / 2, 720, 390, 0x1b2232).setStrokeStyle(5, 0x83a5d3), 101);
+    reg(this.add.rectangle(W / 2, H / 2, 704, 374).setStrokeStyle(1, 0x4d5260), 102);
+    reg(magicText(this, W / 2, H / 2 - 125, 'Облачное сохранение', { fontSize: '34px' }).setOrigin(0.5), 103);
+    const status = reg(
+      this.add.text(
+        W / 2,
+        H / 2 - 35,
+        isYandexCloudSaveEnabled()
+          ? 'Облако подключено к аккаунту Яндекса. Прогресс синхронизируется автоматически.'
+          : 'Войдите в аккаунт Яндекса, чтобы переносить прогресс между устройствами. Без входа сохранение останется на этом устройстве.',
+        { fontSize: '22px', color: '#d5dbe6', align: 'center', wordWrap: { width: 620 }, lineSpacing: 8 },
+      ).setOrigin(0.5),
+      103,
+    );
+    const action = async () => {
+      if (isYandexCloudSaveEnabled()) {
+        status.setText('Сохраняем прогресс в облако…').setColor('#a1d7ff');
+        const ok = await flushYandexCloudSave(true);
+        if (this.modal !== L) return;
+        status
+          .setText(ok ? 'Прогресс сохранён в аккаунте Яндекса.' : 'Не удалось сохранить. Проверьте соединение и попробуйте ещё раз.')
+          .setColor(ok ? '#7be39a' : '#ffaca8');
+        return;
+      }
+      status.setText('Открываем вход в Яндекс…').setColor('#a1d7ff');
+      const result = await enableYandexCloudSave();
+      if (this.modal !== L) return;
+      if (!result.ok) {
+        status
+          .setText(result.reason === 'unauthorized'
+            ? 'Вход не выполнен. Можно продолжить играть с локальным сохранением.'
+            : 'Не удалось подключить облако. Проверьте интернет и попробуйте ещё раз.')
+          .setColor('#ffaca8');
+        return;
+      }
+      status.setText('Готово! Загружаем ваш синхронизированный прогресс…').setColor('#7be39a');
+      this.time.delayedCall(700, () => window.location.reload());
+    };
+    const save = makeButton(
+      this,
+      W / 2 - 145,
+      H / 2 + 108,
+      360,
+      54,
+      isYandexCloudSaveEnabled() ? 'Сохранить сейчас' : 'Войти и включить облако',
+      action,
+      { size: '21px', fill: 0x34436b, stroke: 0x83a5d3 },
+    );
+    reg(save.box, 104); reg(save.txt, 105);
+    const close = makeButton(this, W / 2 + 235, H / 2 + 108, 170, 54, 'Закрыть', () => this.closeModal(), { size: '21px' });
+    reg(close.box, 104); reg(close.txt, 105);
   }
   openChallengers() {
     if (this.modal) return;
@@ -3658,6 +3860,7 @@ class Main extends SoloEffects {
           : payout(won, result.score.points, !!this.challenger);
     elo = Math.max(0, elo + delta + eloB);
     saveElo(elo);
+    if (this.net && !cz && !repeated && window.YaGames) void submitYandexElo(elo);
     const real = elo - oldElo;
     if (!cz && !repeated) {
       awardPassXp(won ? 45 : 25);
