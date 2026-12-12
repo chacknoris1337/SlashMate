@@ -912,6 +912,7 @@ class Lobby extends Phaser.Scene {
     this.modal = null;
     this._lastTab = null;
     this.shopMode = 'box';
+    this.passPage = 0;
     this.craftMsg = '';
     this.craftSel = [];
     this.scrollY = 0;
@@ -1817,207 +1818,378 @@ class Lobby extends Phaser.Scene {
       add = (o) => {
         c.add(o);
         return o;
-      };
+      },
+      level = passLevel(seasonPass.xp),
+      page = Phaser.Math.Clamp(this.passPage || 0, 0, 2),
+      firstTier = page * 4,
+      progress = Phaser.Math.Clamp(seasonPass.xp / (PASS_MAX_LEVEL * PASS_XP_PER_LEVEL), 0, 1),
+      trackX = [350, 566, 782, 998],
+      premiumY = 154,
+      freeY = 463,
+      nodeY = 411;
+    this.passPage = page;
+
+    // Full-bleed arcade backdrop and split left rail, inspired by colorful mobile season passes.
+    add(this.add.rectangle(W / 2, (H - 90) / 2, W, H - 90, 0x281084));
+    add(this.add.rectangle(118, (H - 90) / 2, 236, H - 90, 0x7914c8).setStrokeStyle(5, 0xa93eff));
+    add(this.add.rectangle(758, 74, W - 236, 148, 0x126cc5).setStrokeStyle(4, 0x4ab4ff));
+    add(this.add.rectangle(758, 430, W - 236, 355, 0x251080).setStrokeStyle(3, 0x5423c4));
+    add(this.add.rectangle(758, 260, W - 236, 177, 0x7916d0).setStrokeStyle(3, 0xa838ef));
+
+    // Season branding and XP bar.
     add(
-      magicText(this, W / 2, 34, "Путь созвездий", {
-        fontSize: "42px",
-      }).setOrigin(0.5),
+      this.add.text(274, 29, 'ПУТЬ СОЗВЕЗДИЙ', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '34px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+        stroke: '#12235b',
+        strokeThickness: 8,
+      }),
     );
     add(
-      this.add.text(28, 70, `Кристаллы: ${crystals}   ·   Жетоны: ${tokens}`, {
-        fontSize: "22px",
-        color: "#e9d7ff",
-        stroke: "#171323",
+      this.add.text(278, 57, 'СЕЗОН 01 · ГАЛАКТИКА ИСКР', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '17px',
+        color: '#a8edff',
+        stroke: '#17346d',
         strokeThickness: 4,
       }),
     );
-    const level = passLevel(seasonPass.xp),
-      xpInLevel =
-        level >= PASS_MAX_LEVEL
-          ? PASS_XP_PER_LEVEL
-          : seasonPass.xp % PASS_XP_PER_LEVEL,
-      xpText =
-        level >= PASS_MAX_LEVEL
-          ? "Сезон завершён"
-          : `Уровень ${level}/${PASS_MAX_LEVEL} · ${xpInLevel}/${PASS_XP_PER_LEVEL} опыта`;
+    const xpBarX = 464,
+      xpBarY = 86,
+      xpBarW = 600;
+    add(this.add.rectangle(xpBarX + xpBarW / 2, xpBarY, xpBarW, 22, 0x152348).setStrokeStyle(4, 0x08152f));
     add(
       this.add
-        .text(W / 2, 88, xpText, { fontSize: "21px", color: "#c9d5ee" })
+        .rectangle(xpBarX + 4 + ((xpBarW - 8) * progress) / 2, xpBarY, (xpBarW - 8) * progress, 13, 0xffbd2e)
         .setOrigin(0.5),
     );
-    const premiumLabel = seasonPass.premium
-      ? "Премиум открыт"
-      : `Открыть за ${PASS_CRYSTAL_COST} кристаллов`;
-    makeButton(
-      this,
-      W - 206,
-      80,
-      310,
-      44,
-      premiumLabel,
-      () => this.unlockPremiumWithCrystals(),
-      {
-        fill: seasonPass.premium
-          ? 0x315e47
-          : crystals >= PASS_CRYSTAL_COST
-            ? 0x6d4aa8
-            : 0x2a2f3d,
-        hover: seasonPass.premium ? 0x315e47 : 0x805ac0,
-        stroke: seasonPass.premium ? 0x78d99b : 0xd7b8ff,
-        size: "18px",
-        parent: c,
-      },
+    add(
+      this.add.text(
+        xpBarX + xpBarW / 2,
+        xpBarY,
+        `${seasonPass.xp}/${PASS_MAX_LEVEL * PASS_XP_PER_LEVEL} ОПЫТА`,
+        { fontFamily: 'Georgia, serif', fontSize: '16px', color: '#ffffff', stroke: '#17213b', strokeThickness: 4 },
+      ).setOrigin(0.5),
     );
-    makeButton(this, 180, 132, 230, 38, "Бесплатная дорожка", () => {}, {
-      fill: 0x34436b,
-      stroke: 0xffd166,
-      size: "18px",
-      parent: c,
-    });
-    makeButton(
-      this,
-      W - 180,
-      132,
-      230,
-      38,
-      seasonPass.premium ? "Премиальная дорожка" : "Премиум заблокирован",
-      () => {},
-      {
-        fill: seasonPass.premium ? 0x624496 : 0x292536,
-        stroke: 0xcaa8ff,
-        size: "18px",
-        parent: c,
-      },
+    add(
+      this.add
+        .circle(1100, 85, 28, 0x202b4b)
+        .setStrokeStyle(4, 0xffca38),
     );
-    makeButton(
-      this,
-      W / 2,
-      132,
-      220,
-      38,
-      "Купить через Яндекс",
-      () => this.unlockPremiumWithYandex(),
-      {
-        fill: seasonPass.premium ? 0x315e47 : 0x376b83,
-        hover: 0x43839f,
-        stroke: 0x9dddf3,
-        size: "17px",
-        parent: c,
-      },
+    add(
+      this.add.text(1100, 85, String(level), {
+        fontFamily: 'Georgia, serif',
+        fontSize: '25px',
+        color: '#ffffff',
+        stroke: '#121a35',
+        strokeThickness: 5,
+      }).setOrigin(0.5),
+    );
+    add(
+      this.add.text(1090, 122, `✦ ${crystals}   ● ${tokens}`, {
+        fontFamily: 'Georgia, serif',
+        fontSize: '17px',
+        color: '#fff0a5',
+        stroke: '#101733',
+        strokeThickness: 4,
+      }).setOrigin(1, 0.5),
     );
 
-    for (let i = 0; i < PASS_MAX_LEVEL; i++) {
-      const row = Math.floor(i / 6),
-        col = i % 6,
-        x = W / 2 + (col - 2.5) * 185,
-        y = 265 + row * 205,
-        unlocked = i + 1 <= level,
-        free = PASS_REWARDS.free[i],
-        premium = PASS_REWARDS.premium[i];
-      add(
-        this.add
-          .rectangle(x, y, 170, 178, unlocked ? 0x27364a : 0x202633)
-          .setStrokeStyle(3, unlocked ? 0x79c8e8 : 0x465064),
-      );
-      add(
-        this.add
-          .text(x, y - 70, `УРОВЕНЬ ${i + 1}`, {
-            fontSize: "15px",
-            color: "#d9e5f3",
-          })
-          .setOrigin(0.5),
-      );
-      const renderReward = (reward, ry, track, tint) => {
-        const key = `${track}${i + 1}`,
-          claimed = seasonPass.claims.includes(key),
-          eligible = unlocked && (track === "f" || seasonPass.premium),
-          astral = reward.kind === "astral",
-          title = astral
-            ? `${reward.amount} Астральный сундук`
-            : `${reward.amount} ${reward.kind === "crystals" ? "кристаллов" : "жетонов"}`;
-        if (astral) {
-          const emblem = this.add.graphics();
-          emblem.fillStyle(0x59388e, 1);
-          emblem.lineStyle(2, 0xe2c4ff, 1);
-          emblem.fillCircle(x - 57, ry, 15);
-          emblem.strokeCircle(x - 57, ry, 15);
-          emblem.fillStyle(0xffdf81, 1);
-          emblem.fillPoints(
-            [
-              { x: x - 57, y: ry - 10 },
-              { x: x - 54, y: ry - 3 },
-              { x: x - 47, y: ry },
-              { x: x - 54, y: ry + 3 },
-              { x: x - 57, y: ry + 10 },
-              { x: x - 60, y: ry + 3 },
-              { x: x - 67, y: ry },
-              { x: x - 60, y: ry - 3 },
-            ],
-            true,
-          );
-          add(emblem);
-        }
-        add(
-          this.add
-            .text(x + (astral ? 10 : 0), ry, title, {
-              fontSize: astral ? "12px" : "14px",
-              color: tint,
-            })
-            .setOrigin(0.5),
+    // Premium ticket panel.
+    add(
+      this.add.text(118, 35, 'СЕЗОННЫЙ', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '20px',
+        color: '#fff39a',
+        stroke: '#421079',
+        strokeThickness: 5,
+      }).setOrigin(0.5),
+    );
+    add(
+      this.add.text(118, 67, 'ПРОПУСК', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '30px',
+        color: '#ffffff',
+        stroke: '#421079',
+        strokeThickness: 7,
+      }).setOrigin(0.5),
+    );
+    const ticket = this.add.graphics();
+    ticket.fillStyle(0xffcf28, 1);
+    ticket.lineStyle(5, 0x4a1e70, 1);
+    ticket.fillRoundedRect(40, 105, 156, 82, 15);
+    ticket.strokeRoundedRect(40, 105, 156, 82, 15);
+    ticket.fillStyle(0x26134b, 1);
+    ticket.fillCircle(91, 146, 17);
+    ticket.fillCircle(127, 146, 17);
+    ticket.fillRoundedRect(159, 119, 20, 8, 3);
+    ticket.fillRoundedRect(159, 137, 20, 8, 3);
+    ticket.fillRoundedRect(159, 155, 20, 8, 3);
+    ticket.lineStyle(4, 0x5b2b85, 1);
+    ticket.lineBetween(148, 112, 148, 180);
+    add(ticket);
+    add(
+      this.add.text(118, 211, seasonPass.premium ? 'ПРЕМИУМ ОТКРЫТ' : 'ПРЕМИУМ-ДОРОЖКА', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '17px',
+        color: '#ffffff',
+        stroke: '#421079',
+        strokeThickness: 5,
+      }).setOrigin(0.5),
+    );
+    makeButton(
+      this,
+      118,
+      253,
+      194,
+      43,
+      seasonPass.premium ? 'ОТКРЫТО' : `ОТКРЫТЬ · ${PASS_CRYSTAL_COST} ✦`,
+      () => this.unlockPremiumWithCrystals(),
+      {
+        fill: seasonPass.premium ? 0x31834c : 0xffc52d,
+        hover: seasonPass.premium ? 0x31834c : 0xffdf54,
+        stroke: 0x57267b,
+        color: '#ffffff',
+        tstroke: '#5e3200',
+        ts: 4,
+        size: '18px',
+        parent: c,
+      },
+    );
+    makeButton(this, 118, 306, 194, 37, 'КУПИТЬ В ЯНДЕКСЕ', () => this.unlockPremiumWithYandex(), {
+      fill: 0x2d71cc,
+      hover: 0x438de8,
+      stroke: 0xb7e8ff,
+      size: '15px',
+      parent: c,
+    });
+    add(this.add.rectangle(118, 362, 212, 5, 0xffbe36));
+    add(
+      this.add.text(118, 401, 'БЕСПЛАТНО', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '21px',
+        color: '#ffffff',
+        stroke: '#40106e',
+        strokeThickness: 6,
+      }).setOrigin(0.5),
+    );
+    const freeTicket = this.add.graphics();
+    freeTicket.fillStyle(0xe9dcff, 1);
+    freeTicket.lineStyle(4, 0x37205d, 1);
+    freeTicket.fillRoundedRect(45, 432, 146, 74, 13);
+    freeTicket.strokeRoundedRect(45, 432, 146, 74, 13);
+    freeTicket.fillStyle(0x32175b, 1);
+    freeTicket.fillCircle(91, 469, 13);
+    freeTicket.fillCircle(122, 469, 13);
+    freeTicket.fillRoundedRect(153, 446, 21, 7, 3);
+    freeTicket.fillRoundedRect(153, 462, 21, 7, 3);
+    freeTicket.fillRoundedRect(153, 478, 21, 7, 3);
+    add(freeTicket);
+    add(
+      this.add.text(118, 538, 'ОПЫТ ЗА КАЖДЫЙ МАТЧ', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '14px',
+        color: '#e6d5ff',
+        stroke: '#3c126a',
+        strokeThickness: 4,
+      }).setOrigin(0.5),
+    );
+
+    // The tier path, node markers and page controls.
+    add(this.add.rectangle(758, nodeY, 820, 15, 0x111827).setStrokeStyle(3, 0x060b17));
+    const pageProgress = Phaser.Math.Clamp((seasonPass.xp / PASS_XP_PER_LEVEL - firstTier) / 4, 0, 1);
+    add(
+      this.add
+        .rectangle(348 + (820 * pageProgress) / 2, nodeY, 816 * pageProgress, 8, 0xffc52d)
+        .setOrigin(0.5),
+    );
+    for (let col = 0; col < 4; col++) {
+      const tierIndex = firstTier + col,
+        tierLevel = tierIndex + 1,
+        complete = tierLevel <= level,
+        node = this.add.circle(trackX[col], nodeY, 28, complete ? 0xffbd2e : 0x20283c).setStrokeStyle(
+          5,
+          complete ? 0xffef9c : 0x070d1b,
         );
-        makeButton(
-          this,
-          x,
-          ry + 28,
-          132,
-          30,
-          claimed
-            ? "Получено"
-            : eligible
-              ? "Забрать"
-              : track === "p" && !seasonPass.premium
-                ? "Премиум"
-                : "Закрыто",
-          () => this.claimPassReward(track, i),
-          {
-            fill: claimed ? 0x315e47 : eligible ? 0x3c7551 : 0x292f3b,
-            hover: eligible ? 0x4b9365 : 0x292f3b,
-            stroke: claimed
-              ? 0x78d99b
-              : tint === "#e2c4ff"
-                ? 0xcaa8ff
-                : 0x91c9df,
-            size: "14px",
-            parent: c,
-          },
+      add(node);
+      add(
+        this.add.text(trackX[col], nodeY, String(tierLevel), {
+          fontFamily: 'Georgia, serif',
+          fontSize: '24px',
+          fontStyle: 'bold',
+          color: '#ffffff',
+          stroke: '#10182b',
+          strokeThickness: 5,
+        }).setOrigin(0.5),
+      );
+    }
+    makeButton(this, 264, nodeY, 42, 46, '‹', () => {
+      this.passPage = Math.max(0, page - 1);
+      this.show('pass');
+    }, { fill: page === 0 ? 0x33344f : 0x2674c9, stroke: 0x89d8ff, size: '34px', parent: c });
+    makeButton(this, 1165, nodeY, 42, 46, '›', () => {
+      this.passPage = Math.min(2, page + 1);
+      this.show('pass');
+    }, { fill: page === 2 ? 0x33344f : 0x2674c9, stroke: 0x89d8ff, size: '34px', parent: c });
+    add(
+      this.add.text(758, 452, `НАГРАДЫ ${firstTier + 1}–${Math.min(firstTier + 4, PASS_MAX_LEVEL)} ИЗ ${PASS_MAX_LEVEL}`, {
+        fontFamily: 'Georgia, serif',
+        fontSize: '15px',
+        color: '#cdb9ff',
+        stroke: '#1e1248',
+        strokeThickness: 4,
+      }).setOrigin(0.5),
+    );
+
+    const drawRewardIcon = (x, y, reward) => {
+      const g = this.add.graphics();
+      if (reward.kind === 'crystals') {
+        const gem = (gx, gy, size, color) => {
+          g.fillStyle(color, 1);
+          g.lineStyle(2, 0xffffff, 0.85);
+          const pts = [
+            { x: gx, y: gy - size },
+            { x: gx + size * 0.75, y: gy - size * 0.25 },
+            { x: gx + size * 0.58, y: gy + size * 0.55 },
+            { x: gx, y: gy + size },
+            { x: gx - size * 0.58, y: gy + size * 0.55 },
+            { x: gx - size * 0.75, y: gy - size * 0.25 },
+          ];
+          g.fillPoints(pts, true);
+          g.strokePoints(pts, true);
+        };
+        gem(x - 17, y + 8, 17, 0x49cc5a);
+        gem(x + 16, y + 8, 17, 0x159c43);
+        gem(x, y - 7, 23, 0x8cff4d);
+      } else if (reward.kind === 'tokens') {
+        g.fillStyle(0x9f5200, 1);
+        g.fillCircle(x, y + 5, 28);
+        g.fillStyle(0xffd84b, 1);
+        g.fillCircle(x, y, 25);
+        g.lineStyle(3, 0xfff4a0, 1);
+        g.strokeCircle(x, y, 20);
+        g.fillStyle(0xffef9a, 1);
+        g.fillPoints(
+          [
+            { x, y: y - 14 },
+            { x: x + 4, y: y - 4 },
+            { x: x + 14, y },
+            { x: x + 4, y: y + 4 },
+            { x, y: y + 14 },
+            { x: x - 4, y: y + 4 },
+            { x: x - 14, y },
+            { x: x - 4, y: y - 4 },
+          ],
+          true,
         );
-      };
-      renderReward(free, y - 26, "f", "#a9e8ff");
-      renderReward(premium, y + 42, "p", "#e2c4ff");
+      } else {
+        // A distinct purple star-cache silhouette rather than a borrowed box design.
+        g.fillStyle(0x45127d, 1);
+        g.fillRoundedRect(x - 32, y - 1, 64, 42, 8);
+        g.fillStyle(0xa64dff, 1);
+        g.fillRoundedRect(x - 35, y - 13, 70, 22, 8);
+        g.fillStyle(0xe5c0ff, 1);
+        g.fillRoundedRect(x - 6, y - 5, 12, 29, 5);
+        g.lineStyle(3, 0xffe986, 1);
+        g.strokeRoundedRect(x - 35, y - 13, 70, 56, 10);
+        g.fillStyle(0xffe986, 1);
+        g.fillPoints(
+          [
+            { x, y: y - 31 },
+            { x: x + 6, y: y - 19 },
+            { x: x + 19, y: y - 17 },
+            { x: x + 9, y: y - 8 },
+            { x: x + 12, y: y + 5 },
+            { x, y: y - 1 },
+            { x: x - 12, y: y + 5 },
+            { x: x - 9, y: y - 8 },
+            { x: x - 19, y: y - 17 },
+            { x: x - 6, y: y - 19 },
+          ],
+          true,
+        );
+      }
+      add(g);
+    };
+    const renderCard = (tierIndex, col, track, reward, y, cardH) => {
+      const x = trackX[col],
+        isPremium = track === 'p',
+        claimed = seasonPass.claims.includes(`${track}${tierIndex + 1}`),
+        unlocked = tierIndex + 1 <= level && (!isPremium || seasonPass.premium),
+        color = isPremium ? 0x25b7ef : 0x26a8ef,
+        darkColor = isPremium ? 0x0872bc : 0x0755a6,
+        label = reward.kind === 'astral' ? 'АСТРАЛЬНЫЙ СУНДУК' : `+${reward.amount} ${reward.kind === 'crystals' ? 'КРИСТАЛЛОВ' : 'ЖЕТОНОВ'}`;
+      add(this.add.rectangle(x, y + cardH / 2, 190, cardH, darkColor).setStrokeStyle(5, 0x07132d));
+      add(this.add.rectangle(x, y + cardH / 2 - 3, 180, cardH - 10, color).setStrokeStyle(3, 0xb8f2ff));
+      add(this.add.triangle(x, y + 15, 0, 18, 18, 0, 36, 18, 0xc4f7ff, 0.85));
+      drawRewardIcon(x, y + (cardH > 170 ? 61 : 47), reward);
+      add(
+        this.add.text(x, y + (cardH > 170 ? 112 : 88), label, {
+          fontFamily: 'Georgia, serif',
+          fontSize: reward.kind === 'astral' ? '12px' : '15px',
+          fontStyle: 'bold',
+          color: '#ffffff',
+          stroke: '#08376e',
+          strokeThickness: 5,
+        }).setOrigin(0.5),
+      );
+      if (!unlocked && !claimed) {
+        const lock = this.add.graphics();
+        lock.fillStyle(0xf6fbff, 1);
+        lock.lineStyle(2, 0x28344b, 1);
+        lock.fillCircle(x - 75, y + 20, 17);
+        lock.strokeCircle(x - 75, y + 20, 17);
+        lock.fillStyle(0x23324b, 1);
+        lock.fillRoundedRect(x - 81, y + 17, 12, 10, 3);
+        lock.lineStyle(3, 0x23324b, 1);
+        lock.beginPath();
+        lock.arc(x - 75, y + 16, 5, Math.PI, 0, false);
+        lock.strokePath();
+        add(lock);
+      }
+      if (claimed) {
+        add(this.add.circle(x + 75, y + 20, 14, 0x28a452).setStrokeStyle(3, 0xd8ffb0));
+        add(this.add.text(x + 75, y + 19, '✓', { fontSize: '18px', color: '#ffffff' }).setOrigin(0.5));
+      }
+      makeButton(
+        this,
+        x,
+        y + cardH - 19,
+        148,
+        30,
+        claimed ? 'ПОЛУЧЕНО' : unlocked ? 'ЗАБРАТЬ' : isPremium && !seasonPass.premium ? 'ПРЕМИУМ' : 'ЗАКРЫТО',
+        () => this.claimPassReward(track, tierIndex),
+        {
+          fill: claimed ? 0x31834c : unlocked ? 0xffc52d : 0x3c4265,
+          hover: unlocked ? 0xffdf53 : 0x3c4265,
+          stroke: claimed ? 0xb5ff8d : 0x182346,
+          size: '14px',
+          color: '#ffffff',
+          tstroke: '#132044',
+          ts: 3,
+          parent: c,
+        },
+      );
+    };
+
+    for (let col = 0; col < 4; col++) {
+      const tierIndex = firstTier + col;
+      renderCard(tierIndex, col, 'p', PASS_REWARDS.premium[tierIndex], premiumY, 180);
+      renderCard(tierIndex, col, 'f', PASS_REWARDS.free[tierIndex], freeY, 154);
     }
     if (this.passMessage) {
       add(
-        this.add
-          .text(W / 2, H - 104, this.passMessage, {
-            fontSize: "18px",
-            color: "#ffe08a",
-          })
-          .setOrigin(0.5),
+        this.add.text(758, 644, this.passMessage, {
+          fontFamily: 'Georgia, serif',
+          fontSize: '18px',
+          color: '#fff1a8',
+          stroke: '#241147',
+          strokeThickness: 5,
+        }).setOrigin(0.5),
       );
     }
-    add(
-      this.add
-        .text(
-          W / 2,
-          H - 80,
-          "Опыт выдаётся за завершённые матчи · победа 45 · поражение 25",
-          {
-            fontSize: "16px",
-            color: "#9ba7bb",
-          },
-        )
-        .setOrigin(0.5),
-    );
     if (!seasonPass.premium && !this._premiumRestore) {
       this._premiumRestore = true;
       void ownsYandexProduct(PREMIUM_PRODUCT_ID)
@@ -2025,7 +2197,7 @@ class Lobby extends Phaser.Scene {
           if (ownedProduct && !seasonPass.premium) {
             seasonPass.premium = true;
             savePass();
-            if (this.tab === "pass") this.show("pass");
+            if (this.tab === 'pass') this.show('pass');
           }
         })
         .finally(() => {
