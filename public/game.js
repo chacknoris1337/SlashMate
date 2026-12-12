@@ -1829,40 +1829,50 @@ class Lobby extends Phaser.Scene {
       nodeY = 411;
     this.passPage = page;
 
-    // Full-bleed arcade backdrop and split left rail, inspired by colorful mobile season passes.
-    add(this.add.rectangle(W / 2, (H - 90) / 2, W, H - 90, 0x281084));
-    add(this.add.rectangle(118, (H - 90) / 2, 236, H - 90, 0x7914c8).setStrokeStyle(5, 0xa93eff));
-    add(this.add.rectangle(758, 74, W - 236, 148, 0x126cc5).setStrokeStyle(4, 0x4ab4ff));
-    add(this.add.rectangle(758, 430, W - 236, 355, 0x251080).setStrokeStyle(3, 0x5423c4));
-    add(this.add.rectangle(758, 260, W - 236, 177, 0x7916d0).setStrokeStyle(3, 0xa838ef));
+    // Restrained in-game palette: slate panels, carved-wood trim, and a quiet chessboard pattern.
+    add(this.add.rectangle(W / 2, (H - 90) / 2, W, H - 90, 0x171b22));
+    add(this.add.rectangle(118, (H - 90) / 2, 236, H - 90, 0x222831).setStrokeStyle(4, 0x5b4636));
+    const boardPattern = this.add.graphics();
+    for (let row = 0; row < 10; row++) {
+      for (let col = 0; col < 21; col++) {
+        if ((row + col) % 2 === 0) {
+          boardPattern.fillStyle(row % 2 ? 0x8b5e3c : 0xead8b7, 0.075);
+          boardPattern.fillRect(240 + col * 50, 150 + row * 50, 50, 50);
+        }
+      }
+    }
+    add(this.add.rectangle(758, 74, W - 236, 148, 0x263345).setStrokeStyle(3, 0x59677a));
+    add(this.add.rectangle(758, 430, W - 236, 355, 0x202631).setStrokeStyle(3, 0x4a5261));
+    add(this.add.rectangle(758, 260, W - 236, 177, 0x33313a).setStrokeStyle(3, 0x6a5947));
+    add(boardPattern);
 
     // Season branding and XP bar.
     add(
-      this.add.text(274, 29, 'ПУТЬ СОЗВЕЗДИЙ', {
+      this.add.text(274, 29, 'КОРОЛЕВСКИЙ ГАМБИТ', {
         fontFamily: 'Georgia, serif',
-        fontSize: '34px',
+        fontSize: '31px',
         fontStyle: 'bold',
-        color: '#ffffff',
-        stroke: '#12235b',
-        strokeThickness: 8,
+        color: '#e7dfca',
+        stroke: '#171b22',
+        strokeThickness: 7,
       }),
     );
     add(
-      this.add.text(278, 57, 'СЕЗОН 01 · ГАЛАКТИКА ИСКР', {
+      this.add.text(278, 57, 'СЕЗОН 01 · ШАХМАТНЫЙ ПУТЬ', {
         fontFamily: 'Georgia, serif',
         fontSize: '17px',
-        color: '#a8edff',
-        stroke: '#17346d',
+        color: '#c7ced9',
+        stroke: '#171b22',
         strokeThickness: 4,
       }),
     );
     const xpBarX = 464,
       xpBarY = 86,
       xpBarW = 600;
-    add(this.add.rectangle(xpBarX + xpBarW / 2, xpBarY, xpBarW, 22, 0x152348).setStrokeStyle(4, 0x08152f));
+    add(this.add.rectangle(xpBarX + xpBarW / 2, xpBarY, xpBarW, 22, 0x171b22).setStrokeStyle(4, 0x5b4636));
     add(
       this.add
-        .rectangle(xpBarX + 4 + ((xpBarW - 8) * progress) / 2, xpBarY, (xpBarW - 8) * progress, 13, 0xffbd2e)
+        .rectangle(xpBarX + 4 + ((xpBarW - 8) * progress) / 2, xpBarY, (xpBarW - 8) * progress, 13, 0xc19850)
         .setOrigin(0.5),
     );
     add(
@@ -1870,40 +1880,40 @@ class Lobby extends Phaser.Scene {
         xpBarX + xpBarW / 2,
         xpBarY,
         `${seasonPass.xp}/${PASS_MAX_LEVEL * PASS_XP_PER_LEVEL} ОПЫТА`,
-        { fontFamily: 'Georgia, serif', fontSize: '16px', color: '#ffffff', stroke: '#17213b', strokeThickness: 4 },
+        { fontFamily: 'Georgia, serif', fontSize: '16px', color: '#e7dfca', stroke: '#171b22', strokeThickness: 4 },
       ).setOrigin(0.5),
     );
     add(
       this.add
-        .circle(1100, 85, 28, 0x202b4b)
-        .setStrokeStyle(4, 0xffca38),
+        .circle(1100, 85, 28, 0x272b31)
+        .setStrokeStyle(4, 0xb08b4f),
     );
     add(
       this.add.text(1100, 85, String(level), {
         fontFamily: 'Georgia, serif',
         fontSize: '25px',
-        color: '#ffffff',
-        stroke: '#121a35',
+        color: '#e7dfca',
+        stroke: '#171b22',
         strokeThickness: 5,
       }).setOrigin(0.5),
     );
     add(
-      this.add.text(1090, 122, `✦ ${crystals}   ● ${tokens}`, {
+      this.add.text(1090, 122, `КРИСТАЛЛЫ ${crystals}  ·  ЖЕТОНЫ ${tokens}`, {
         fontFamily: 'Georgia, serif',
-        fontSize: '17px',
-        color: '#fff0a5',
-        stroke: '#101733',
+        fontSize: '15px',
+        color: '#d7c9a8',
+        stroke: '#171b22',
         strokeThickness: 4,
       }).setOrigin(1, 0.5),
     );
 
     // Premium ticket panel.
     add(
-      this.add.text(118, 35, 'СЕЗОННЫЙ', {
+      this.add.text(118, 35, 'ШАХМАТНЫЙ', {
         fontFamily: 'Georgia, serif',
         fontSize: '20px',
-        color: '#fff39a',
-        stroke: '#421079',
+        color: '#d1b579',
+        stroke: '#171b22',
         strokeThickness: 5,
       }).setOrigin(0.5),
     );
@@ -1911,31 +1921,34 @@ class Lobby extends Phaser.Scene {
       this.add.text(118, 67, 'ПРОПУСК', {
         fontFamily: 'Georgia, serif',
         fontSize: '30px',
-        color: '#ffffff',
-        stroke: '#421079',
+        color: '#e7dfca',
+        stroke: '#171b22',
         strokeThickness: 7,
       }).setOrigin(0.5),
     );
     const ticket = this.add.graphics();
-    ticket.fillStyle(0xffcf28, 1);
-    ticket.lineStyle(5, 0x4a1e70, 1);
-    ticket.fillRoundedRect(40, 105, 156, 82, 15);
-    ticket.strokeRoundedRect(40, 105, 156, 82, 15);
-    ticket.fillStyle(0x26134b, 1);
-    ticket.fillCircle(91, 146, 17);
-    ticket.fillCircle(127, 146, 17);
-    ticket.fillRoundedRect(159, 119, 20, 8, 3);
-    ticket.fillRoundedRect(159, 137, 20, 8, 3);
-    ticket.fillRoundedRect(159, 155, 20, 8, 3);
-    ticket.lineStyle(4, 0x5b2b85, 1);
-    ticket.lineBetween(148, 112, 148, 180);
+    ticket.fillStyle(0x35312b, 1);
+    ticket.lineStyle(4, 0x9a8055, 1);
+    ticket.fillRoundedRect(40, 105, 156, 82, 12);
+    ticket.strokeRoundedRect(40, 105, 156, 82, 12);
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 6; col++) {
+        ticket.fillStyle((row + col) % 2 === 0 ? 0xead8b7 : 0x8b5e3c, 0.85);
+        ticket.fillRect(49 + col * 22, 114 + row * 22, 22, 22);
+      }
+    }
+    ticket.lineStyle(2, 0xd1b579, 0.8);
+    ticket.strokeRoundedRect(45, 110, 144, 72, 8);
     add(ticket);
+    add(
+      this.add.image(118, 146, 'white_knight').setDisplaySize(67, 67).setAlpha(0.94),
+    );
     add(
       this.add.text(118, 211, seasonPass.premium ? 'ПРЕМИУМ ОТКРЫТ' : 'ПРЕМИУМ-ДОРОЖКА', {
         fontFamily: 'Georgia, serif',
         fontSize: '17px',
-        color: '#ffffff',
-        stroke: '#421079',
+        color: '#e7dfca',
+        stroke: '#171b22',
         strokeThickness: 5,
       }).setOrigin(0.5),
     );
@@ -1945,73 +1958,74 @@ class Lobby extends Phaser.Scene {
       253,
       194,
       43,
-      seasonPass.premium ? 'ОТКРЫТО' : `ОТКРЫТЬ · ${PASS_CRYSTAL_COST} ✦`,
+      seasonPass.premium ? 'ОТКРЫТО' : `ОТКРЫТЬ · ${PASS_CRYSTAL_COST} КР.`,
       () => this.unlockPremiumWithCrystals(),
       {
-        fill: seasonPass.premium ? 0x31834c : 0xffc52d,
-        hover: seasonPass.premium ? 0x31834c : 0xffdf54,
-        stroke: 0x57267b,
-        color: '#ffffff',
-        tstroke: '#5e3200',
+        fill: seasonPass.premium ? 0x49634c : 0xa47e43,
+        hover: seasonPass.premium ? 0x49634c : 0xb28d55,
+        stroke: 0x2a2d32,
+        color: '#f2ead9',
+        tstroke: '#30281d',
         ts: 4,
-        size: '18px',
+        size: '15px',
         parent: c,
       },
     );
     makeButton(this, 118, 306, 194, 37, 'КУПИТЬ В ЯНДЕКСЕ', () => this.unlockPremiumWithYandex(), {
-      fill: 0x2d71cc,
-      hover: 0x438de8,
-      stroke: 0xb7e8ff,
+      fill: 0x40566b,
+      hover: 0x51687e,
+      stroke: 0x9a8055,
       size: '15px',
       parent: c,
     });
-    add(this.add.rectangle(118, 362, 212, 5, 0xffbe36));
+    add(this.add.rectangle(118, 362, 212, 4, 0x8b6c42));
     add(
       this.add.text(118, 401, 'БЕСПЛАТНО', {
         fontFamily: 'Georgia, serif',
         fontSize: '21px',
-        color: '#ffffff',
-        stroke: '#40106e',
+        color: '#d7c9a8',
+        stroke: '#171b22',
         strokeThickness: 6,
       }).setOrigin(0.5),
     );
     const freeTicket = this.add.graphics();
-    freeTicket.fillStyle(0xe9dcff, 1);
-    freeTicket.lineStyle(4, 0x37205d, 1);
-    freeTicket.fillRoundedRect(45, 432, 146, 74, 13);
-    freeTicket.strokeRoundedRect(45, 432, 146, 74, 13);
-    freeTicket.fillStyle(0x32175b, 1);
-    freeTicket.fillCircle(91, 469, 13);
-    freeTicket.fillCircle(122, 469, 13);
-    freeTicket.fillRoundedRect(153, 446, 21, 7, 3);
-    freeTicket.fillRoundedRect(153, 462, 21, 7, 3);
-    freeTicket.fillRoundedRect(153, 478, 21, 7, 3);
+    freeTicket.fillStyle(0x39352f, 1);
+    freeTicket.lineStyle(3, 0x7b6b54, 1);
+    freeTicket.fillRoundedRect(45, 432, 146, 74, 12);
+    freeTicket.strokeRoundedRect(45, 432, 146, 74, 12);
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 6; col++) {
+        freeTicket.fillStyle((row + col) % 2 === 0 ? 0x8b5e3c : 0xead8b7, 0.85);
+        freeTicket.fillRect(53 + col * 20, 440 + row * 20, 20, 20);
+      }
+    }
     add(freeTicket);
+    add(this.add.image(118, 469, 'white_king').setDisplaySize(55, 55).setAlpha(0.9));
     add(
       this.add.text(118, 538, 'ОПЫТ ЗА КАЖДЫЙ МАТЧ', {
         fontFamily: 'Georgia, serif',
         fontSize: '14px',
-        color: '#e6d5ff',
-        stroke: '#3c126a',
+        color: '#c7ced9',
+        stroke: '#171b22',
         strokeThickness: 4,
       }).setOrigin(0.5),
     );
 
     // The tier path, node markers and page controls.
-    add(this.add.rectangle(758, nodeY, 820, 15, 0x111827).setStrokeStyle(3, 0x060b17));
+    add(this.add.rectangle(758, nodeY, 820, 15, 0x252a31).setStrokeStyle(3, 0x11151a));
     const pageProgress = Phaser.Math.Clamp((seasonPass.xp / PASS_XP_PER_LEVEL - firstTier) / 4, 0, 1);
     add(
       this.add
-        .rectangle(348 + (820 * pageProgress) / 2, nodeY, 816 * pageProgress, 8, 0xffc52d)
+        .rectangle(348 + (820 * pageProgress) / 2, nodeY, 816 * pageProgress, 7, 0x9c7846)
         .setOrigin(0.5),
     );
     for (let col = 0; col < 4; col++) {
       const tierIndex = firstTier + col,
         tierLevel = tierIndex + 1,
         complete = tierLevel <= level,
-        node = this.add.circle(trackX[col], nodeY, 28, complete ? 0xffbd2e : 0x20283c).setStrokeStyle(
-          5,
-          complete ? 0xffef9c : 0x070d1b,
+        node = this.add.circle(trackX[col], nodeY, 28, complete ? 0x8c6f43 : 0x2d323a).setStrokeStyle(
+          4,
+          complete ? 0xc6a66a : 0x11151a,
         );
       add(node);
       add(
@@ -2019,8 +2033,8 @@ class Lobby extends Phaser.Scene {
           fontFamily: 'Georgia, serif',
           fontSize: '24px',
           fontStyle: 'bold',
-          color: '#ffffff',
-          stroke: '#10182b',
+          color: '#e7dfca',
+          stroke: '#171b22',
           strokeThickness: 5,
         }).setOrigin(0.5),
       );
@@ -2028,17 +2042,17 @@ class Lobby extends Phaser.Scene {
     makeButton(this, 264, nodeY, 42, 46, '‹', () => {
       this.passPage = Math.max(0, page - 1);
       this.show('pass');
-    }, { fill: page === 0 ? 0x33344f : 0x2674c9, stroke: 0x89d8ff, size: '34px', parent: c });
+    }, { fill: page === 0 ? 0x292d34 : 0x4a5261, stroke: 0x8b7552, size: '34px', parent: c });
     makeButton(this, 1165, nodeY, 42, 46, '›', () => {
       this.passPage = Math.min(2, page + 1);
       this.show('pass');
-    }, { fill: page === 2 ? 0x33344f : 0x2674c9, stroke: 0x89d8ff, size: '34px', parent: c });
+    }, { fill: page === 2 ? 0x292d34 : 0x4a5261, stroke: 0x8b7552, size: '34px', parent: c });
     add(
       this.add.text(758, 452, `НАГРАДЫ ${firstTier + 1}–${Math.min(firstTier + 4, PASS_MAX_LEVEL)} ИЗ ${PASS_MAX_LEVEL}`, {
         fontFamily: 'Georgia, serif',
         fontSize: '15px',
-        color: '#cdb9ff',
-        stroke: '#1e1248',
+        color: '#c7ced9',
+        stroke: '#171b22',
         strokeThickness: 4,
       }).setOrigin(0.5),
     );
@@ -2060,17 +2074,17 @@ class Lobby extends Phaser.Scene {
           g.fillPoints(pts, true);
           g.strokePoints(pts, true);
         };
-        gem(x - 17, y + 8, 17, 0x49cc5a);
-        gem(x + 16, y + 8, 17, 0x159c43);
-        gem(x, y - 7, 23, 0x8cff4d);
+        gem(x - 17, y + 8, 17, 0x668c69);
+        gem(x + 16, y + 8, 17, 0x496c50);
+        gem(x, y - 7, 23, 0x92a878);
       } else if (reward.kind === 'tokens') {
-        g.fillStyle(0x9f5200, 1);
+        g.fillStyle(0x57432d, 1);
         g.fillCircle(x, y + 5, 28);
-        g.fillStyle(0xffd84b, 1);
+        g.fillStyle(0xb08b4f, 1);
         g.fillCircle(x, y, 25);
-        g.lineStyle(3, 0xfff4a0, 1);
+        g.lineStyle(3, 0xd5c08e, 1);
         g.strokeCircle(x, y, 20);
-        g.fillStyle(0xffef9a, 1);
+        g.fillStyle(0xe0d0a7, 1);
         g.fillPoints(
           [
             { x, y: y - 14 },
@@ -2085,31 +2099,21 @@ class Lobby extends Phaser.Scene {
           true,
         );
       } else {
-        // A distinct purple star-cache silhouette rather than a borrowed box design.
-        g.fillStyle(0x45127d, 1);
+        // A carved chess-piece cache emblem, drawn to match the board-themed season.
+        g.fillStyle(0x3b3025, 1);
         g.fillRoundedRect(x - 32, y - 1, 64, 42, 8);
-        g.fillStyle(0xa64dff, 1);
+        g.fillStyle(0x786042, 1);
         g.fillRoundedRect(x - 35, y - 13, 70, 22, 8);
-        g.fillStyle(0xe5c0ff, 1);
+        g.fillStyle(0xc9b78d, 1);
         g.fillRoundedRect(x - 6, y - 5, 12, 29, 5);
-        g.lineStyle(3, 0xffe986, 1);
+        g.lineStyle(3, 0xd5c08e, 1);
         g.strokeRoundedRect(x - 35, y - 13, 70, 56, 10);
-        g.fillStyle(0xffe986, 1);
-        g.fillPoints(
-          [
-            { x, y: y - 31 },
-            { x: x + 6, y: y - 19 },
-            { x: x + 19, y: y - 17 },
-            { x: x + 9, y: y - 8 },
-            { x: x + 12, y: y + 5 },
-            { x, y: y - 1 },
-            { x: x - 12, y: y + 5 },
-            { x: x - 9, y: y - 8 },
-            { x: x - 19, y: y - 17 },
-            { x: x - 6, y: y - 19 },
-          ],
-          true,
-        );
+        g.fillStyle(0xe0d0a7, 1);
+        g.fillRoundedRect(x - 3, y - 34, 6, 19, 2);
+        g.fillRoundedRect(x - 11, y - 28, 22, 5, 2);
+        g.fillCircle(x, y - 10, 6);
+        g.fillRoundedRect(x - 14, y - 3, 28, 5, 2);
+        g.fillRoundedRect(x - 18, y + 5, 36, 6, 2);
       }
       add(g);
     };
@@ -2118,39 +2122,43 @@ class Lobby extends Phaser.Scene {
         isPremium = track === 'p',
         claimed = seasonPass.claims.includes(`${track}${tierIndex + 1}`),
         unlocked = tierIndex + 1 <= level && (!isPremium || seasonPass.premium),
-        color = isPremium ? 0x25b7ef : 0x26a8ef,
-        darkColor = isPremium ? 0x0872bc : 0x0755a6,
+        color = isPremium ? 0x7d8791 : 0xc3ad82,
+        darkColor = isPremium ? 0x303a47 : 0x4c4033,
         label = reward.kind === 'astral' ? 'АСТРАЛЬНЫЙ СУНДУК' : `+${reward.amount} ${reward.kind === 'crystals' ? 'КРИСТАЛЛОВ' : 'ЖЕТОНОВ'}`;
-      add(this.add.rectangle(x, y + cardH / 2, 190, cardH, darkColor).setStrokeStyle(5, 0x07132d));
-      add(this.add.rectangle(x, y + cardH / 2 - 3, 180, cardH - 10, color).setStrokeStyle(3, 0xb8f2ff));
-      add(this.add.triangle(x, y + 15, 0, 18, 18, 0, 36, 18, 0xc4f7ff, 0.85));
+      add(this.add.rectangle(x, y + cardH / 2, 190, cardH, darkColor).setStrokeStyle(5, 0x171b22));
+      add(
+        this.add
+          .rectangle(x, y + cardH / 2 - 3, 180, cardH - 10, color)
+          .setStrokeStyle(3, isPremium ? 0xb6b9b8 : 0xe0d0ad),
+      );
+      add(this.add.triangle(x, y + 15, 0, 18, 18, 0, 36, 18, isPremium ? 0xd0d3d1 : 0xe1d4b9, 0.55));
       drawRewardIcon(x, y + (cardH > 170 ? 61 : 47), reward);
       add(
         this.add.text(x, y + (cardH > 170 ? 112 : 88), label, {
           fontFamily: 'Georgia, serif',
           fontSize: reward.kind === 'astral' ? '12px' : '15px',
           fontStyle: 'bold',
-          color: '#ffffff',
-          stroke: '#08376e',
+          color: '#2a2b2c',
+          stroke: isPremium ? '#c6c4ba' : '#e7d8b8',
           strokeThickness: 5,
         }).setOrigin(0.5),
       );
       if (!unlocked && !claimed) {
         const lock = this.add.graphics();
-        lock.fillStyle(0xf6fbff, 1);
-        lock.lineStyle(2, 0x28344b, 1);
+        lock.fillStyle(0xd7c9a8, 1);
+        lock.lineStyle(2, 0x4c4033, 1);
         lock.fillCircle(x - 75, y + 20, 17);
         lock.strokeCircle(x - 75, y + 20, 17);
-        lock.fillStyle(0x23324b, 1);
+        lock.fillStyle(0x34302a, 1);
         lock.fillRoundedRect(x - 81, y + 17, 12, 10, 3);
-        lock.lineStyle(3, 0x23324b, 1);
+        lock.lineStyle(3, 0x34302a, 1);
         lock.beginPath();
         lock.arc(x - 75, y + 16, 5, Math.PI, 0, false);
         lock.strokePath();
         add(lock);
       }
       if (claimed) {
-        add(this.add.circle(x + 75, y + 20, 14, 0x28a452).setStrokeStyle(3, 0xd8ffb0));
+        add(this.add.circle(x + 75, y + 20, 14, 0x49634c).setStrokeStyle(3, 0xaebf91));
         add(this.add.text(x + 75, y + 19, '✓', { fontSize: '18px', color: '#ffffff' }).setOrigin(0.5));
       }
       makeButton(
@@ -2162,12 +2170,12 @@ class Lobby extends Phaser.Scene {
         claimed ? 'ПОЛУЧЕНО' : unlocked ? 'ЗАБРАТЬ' : isPremium && !seasonPass.premium ? 'ПРЕМИУМ' : 'ЗАКРЫТО',
         () => this.claimPassReward(track, tierIndex),
         {
-          fill: claimed ? 0x31834c : unlocked ? 0xffc52d : 0x3c4265,
-          hover: unlocked ? 0xffdf53 : 0x3c4265,
-          stroke: claimed ? 0xb5ff8d : 0x182346,
+          fill: claimed ? 0x49634c : unlocked ? 0x9b7847 : 0x3c3a36,
+          hover: unlocked ? 0xb28d55 : 0x3c3a36,
+          stroke: claimed ? 0x9ba783 : 0x282724,
           size: '14px',
           color: '#ffffff',
-          tstroke: '#132044',
+          tstroke: '#282724',
           ts: 3,
           parent: c,
         },
@@ -2184,8 +2192,8 @@ class Lobby extends Phaser.Scene {
         this.add.text(758, 644, this.passMessage, {
           fontFamily: 'Georgia, serif',
           fontSize: '18px',
-          color: '#fff1a8',
-          stroke: '#241147',
+          color: '#d7c9a8',
+          stroke: '#171b22',
           strokeThickness: 5,
         }).setOrigin(0.5),
       );
