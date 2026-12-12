@@ -557,110 +557,181 @@ export class SoloEffects extends Effects {
     const root = this.add.container(0, 0).setDepth(130);
     this.intro = root;
     const hw = W / 2;
-    const bg = this.add.rectangle(W / 2, H / 2, 8000, 6000, 0x07040d, 1).setInteractive();
-    root.add(bg);
-    const lp = this.add.rectangle(hw / 2, H / 2, hw, H, 0x1a0a26);
-    const av = this.add.image(hw / 2, H / 2 - 36, 'av_' + ch.id).setDisplaySize(hw - 30, hw - 30);
-    const af = this.add.rectangle(hw / 2, H / 2 - 36, hw - 30, hw - 30).setStrokeStyle(7, 0xb36cff);
-    const nm = magicText(this, hw / 2, H - 88, ch.name, {
-      fontSize: Math.min(70, Math.floor(900 / ch.name.length)) + 'px',
-      color: '#c27bff',
-      stroke: '#1a0630',
-      strokeThickness: 10,
-      magicColors: ['#f6e6ff', '#c27bff', '#6a22d0'],
-      shadowColor: '#a84dff',
-    }).setOrigin(0.5);
-    nm.setShadow(0, 0, '#a84dff', 20, true, true);
-    this.tweens.add({ targets: nm, scale: { from: 1, to: 1.06 }, duration: 260, yoyo: true, repeat: -1 });
-    const tg = this.add
-      .text(hw / 2, H - 38, ch.tag || '', {
-        fontFamily: 'Georgia, serif',
-        fontSize: '22px',
-        color: '#d9b8ff',
-        stroke: '#000',
-        strokeThickness: 4,
-      })
-      .setOrigin(0.5);
-    const rp = this.add.rectangle(hw + hw / 2, H / 2, hw, H, 0x10141f);
-    const sh = this.add.ellipse(hw + hw / 2, H / 2 + 120, 130, 26, 0x000000, 0.4);
-    const pw = this.add.image(hw + hw / 2, H / 2 + 120, 'white_pawn').setOrigin(0.5, 1);
-    fitIcon(pw, 190);
-    pw.setOrigin(0.5, 1);
-    pw.y = H / 2 + 120;
-    this.tweens.add({ targets: pw, y: pw.y - 5, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.easeInOut' });
-    const pl = magicText(this, hw + hw / 2, H / 2 + 175, 'Игрок', {
-      fontSize: '46px',
-      stroke: '#182136',
-      strokeThickness: 6,
-      magicColors: ['#ffffff', '#edf2ff', '#aebddd'],
-      shadowColor: '#30466f',
-    }).setOrigin(0.5);
-    const left = [lp, av, af, nm, tg],
-      right = [rp, sh, pw, pl];
-    root.add([...left, ...right]);
-    const cg = this.add.graphics();
-    root.add(cg);
-    const pts = [];
-    for (let y = -10; y <= H + 10; y += 46) pts.push([W / 2 + Phaser.Math.Between(-24, 24), y]);
-    const line = (w, col, al) => {
-      cg.lineStyle(w, col, al);
-      cg.beginPath();
-      pts.forEach((p, i) => (i ? cg.lineTo(p[0], p[1]) : cg.moveTo(p[0], p[1])));
-      cg.strokePath();
+    const left = [],
+      right = [];
+    const add = (object, side) => {
+      root.add(object);
+      if (side === 'left') left.push(object);
+      if (side === 'right') right.push(object);
+      return object;
     };
-    line(22, 0x7a2aff, 0.22);
-    line(10, 0xb36cff, 0.65);
-    line(3, 0xf3e3ff, 1);
-    cg.lineStyle(4, 0xd9a0ff, 0.9);
-    for (let i = 1; i < pts.length - 1; i += 2) {
-      const p = pts[i],
-        d = i % 4 === 1 ? -1 : 1;
-      cg.beginPath();
-      cg.moveTo(p[0], p[1]);
-      cg.lineTo(p[0] + d * Phaser.Math.Between(30, 70), p[1] + Phaser.Math.Between(10, 34));
-      cg.strokePath();
-    }
-    this.tweens.add({ targets: cg, alpha: { from: 0.6, to: 1 }, duration: 300, yoyo: true, repeat: -1 });
-    const disc = this.add.circle(W / 2, H / 2, 96, 0x07040d, 0.7);
-    const vs = magicText(this, W / 2, H / 2, 'VS', {
-      fontSize: '140px',
-      stroke: '#1a0630',
-      strokeThickness: 14,
-      magicColors: ['#f6e6ff', '#c27bff', '#6a22d0'],
-      shadowColor: '#a84dff',
+
+    // A cinematic two-sided card: the boss fills the left half; the player's
+    // highlighted pawn sits on a narrow, oversized chessboard on the right.
+    const bg = this.add.rectangle(W / 2, H / 2, W, H, 0x100b19).setInteractive();
+    root.add(bg);
+    root.add(this.add.rectangle(hw / 2, H / 2, hw, H, 0x210c30));
+    root.add(this.add.rectangle(hw + hw / 2, H / 2, hw, H, 0x14121d));
+    root.add(this.add.ellipse(hw / 2, H / 2 - 30, 670, 730, 0x7c25b7, 0.13));
+    root.add(this.add.ellipse(hw + hw / 2, H / 2, 500, 760, 0x52456e, 0.11));
+
+    const portrait = add(this.add.image(hw / 2, H / 2 - 7, 'av_' + ch.id).setDisplaySize(hw - 24, H - 74), 'left');
+    portrait.setAlpha(0.98);
+    add(this.add.rectangle(hw / 2, H - 67, hw - 28, 114, 0x100b19, 0.82).setStrokeStyle(2, 0xd8a252, 0.9), 'left');
+    const name = magicText(this, hw / 2, H - 91, ch.name, {
+      fontSize: Math.min(62, Math.floor(760 / ch.name.length)) + 'px',
+      color: '#f4d08b',
+      stroke: '#241027',
+      strokeThickness: 8,
+      magicColors: ['#fff2c5', '#f4c366', '#d98532'],
+      shadowColor: '#a849ff',
     }).setOrigin(0.5);
-    vs.setShadow(0, 0, '#a84dff', 26, true, true);
-    root.add([disc, vs]);
-    this.tweens.add({ targets: vs, scale: { from: 1, to: 1.08 }, duration: 240, yoyo: true, repeat: -1 });
-    for (let i = 0; i < 22; i++) {
-      const sx = i < 12 ? W / 2 + Phaser.Math.Between(-80, 80) : hw / 2 + Phaser.Math.Between(-230, 230),
-        sy = i < 12 ? H / 2 + 60 : H - 120;
-      const e = this.add.circle(sx, sy, Phaser.Math.Between(3, 6), pickOf([0xb36cff, 0xe0b0ff, 0x8a3cff]), 0.9);
-      root.add(e);
+    name.setShadow(0, 2, '#a849ff', 15, true, true);
+    add(name, 'left');
+    if (ch.tag) {
+      add(
+        this.add
+          .text(hw / 2, H - 38, ch.tag, {
+            fontFamily: 'Georgia, serif',
+            fontSize: '19px',
+            color: '#e1d2c1',
+            stroke: '#100b19',
+            strokeThickness: 4,
+          })
+          .setOrigin(0.5),
+        'left',
+      );
+    }
+
+    // Tall chessboard motif with the player's white pawn called out in red.
+    const cell = 78;
+    const boardX = hw + (hw - cell * 3) / 2;
+    const boardY = (H - cell * 8) / 2 - 13;
+    const selectedCol = 1,
+      selectedRow = 5;
+    for (let row = 0; row < 8; row++) {
+      for (let col = 0; col < 3; col++) {
+        const selected = row === selectedRow && col === selectedCol;
+        const tile = this.add
+          .rectangle(
+            boardX + col * cell + cell / 2,
+            boardY + row * cell + cell / 2,
+            cell - 2,
+            cell - 2,
+            selected ? 0x85b85e : (row + col) % 2 ? 0x695654 : 0xd8c6a2,
+            0.96,
+          )
+          .setStrokeStyle(1, selected ? 0xd3f08b : 0x241d25, 0.8);
+        add(tile, 'right');
+      }
+    }
+    const pawnX = boardX + selectedCol * cell + cell / 2;
+    const pawnBottom = boardY + (selectedRow + 1) * cell - 4;
+    add(this.add.ellipse(pawnX, pawnBottom - 2, 64, 16, 0x090a10, 0.56), 'right');
+    const marker = add(
+      this.add.circle(pawnX, boardY + selectedRow * cell + cell / 2, 49, 0x000000, 0).setStrokeStyle(8, 0xf04439),
+      'right',
+    );
+    const pawn = add(this.add.image(pawnX, pawnBottom, 'white_pawn').setOrigin(0.5, 1), 'right');
+    fitIcon(pawn, 66);
+    this.tweens.add({
+      targets: pawn,
+      y: pawnBottom - 4,
+      duration: 900,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    this.tweens.add({
+      targets: marker,
+      scale: { from: 0.96, to: 1.05 },
+      alpha: { from: 0.76, to: 1 },
+      duration: 720,
+      yoyo: true,
+      repeat: -1,
+    });
+    const player = magicText(this, hw + hw / 2, H - 45, 'Игрок', {
+      fontSize: '48px',
+      stroke: '#161522',
+      strokeThickness: 7,
+      magicColors: ['#fff9eb', '#e9d8be', '#a7a2b2'],
+      shadowColor: '#5e4d79',
+    }).setOrigin(0.5);
+    add(player, 'right');
+
+    // A warm gold frame and jagged center seam echo the reference without copying it.
+    const frame = this.add.graphics();
+    frame.lineStyle(9, 0x7e4b22, 1);
+    frame.strokeRect(9, 9, W - 18, H - 18);
+    frame.lineStyle(5, 0xf0bd67, 1);
+    frame.strokeRect(16, 16, W - 32, H - 32);
+    frame.lineStyle(2, 0xffe5a3, 0.9);
+    frame.strokeRect(24, 24, W - 48, H - 48);
+    const seam = this.add.graphics();
+    const pts = [
+      [hw + 38, -20],
+      [hw + 7, 82],
+      [hw + 25, 174],
+      [hw - 13, 258],
+      [hw + 14, 344],
+      [hw - 33, 443],
+      [hw - 2, 531],
+      [hw - 45, 633],
+      [hw - 8, H + 22],
+    ];
+    seam.lineStyle(24, 0x8b4c22, 0.55);
+    seam.beginPath();
+    pts.forEach((point, i) => (i ? seam.lineTo(point[0], point[1]) : seam.moveTo(point[0], point[1])));
+    seam.strokePath();
+    seam.lineStyle(13, 0xffbd48, 1);
+    seam.beginPath();
+    pts.forEach((point, i) => (i ? seam.lineTo(point[0], point[1]) : seam.moveTo(point[0], point[1])));
+    seam.strokePath();
+    seam.lineStyle(3, 0xfff2c2, 0.95);
+    seam.beginPath();
+    pts.forEach((point, i) => (i ? seam.lineTo(point[0], point[1]) : seam.moveTo(point[0], point[1])));
+    seam.strokePath();
+    root.add([frame, seam]);
+
+    const vsDisc = this.add.circle(hw, H / 2 - 4, 67, 0x15101d, 0.94).setStrokeStyle(5, 0xf1bc58);
+    const vs = magicText(this, hw, H / 2 - 4, 'VS', {
+      fontSize: '68px',
+      stroke: '#351d1b',
+      strokeThickness: 9,
+      magicColors: ['#fff1a6', '#ffbd48', '#e85d2b'],
+      shadowColor: '#a95133',
+    }).setOrigin(0.5);
+    vs.setShadow(0, 0, '#ff9c31', 16, true, true);
+    root.add([vsDisc, vs]);
+    this.tweens.add({ targets: vs, scale: { from: 1, to: 1.08 }, duration: 270, yoyo: true, repeat: -1 });
+
+    for (let i = 0; i < 26; i++) {
+      const x = i < 14 ? hw + Phaser.Math.Between(-80, 80) : Phaser.Math.Between(35, hw - 65);
+      const y = i < 14 ? H / 2 + Phaser.Math.Between(-80, 90) : Phaser.Math.Between(40, H - 110);
+      const spark = this.add.circle(x, y, Phaser.Math.Between(2, 5), pickOf([0xffd783, 0xf3a84c, 0xd17aff]), 0.9);
+      root.add(spark);
       this.tweens.add({
-        targets: e,
-        y: e.y - Phaser.Math.Between(140, 280),
+        targets: spark,
+        y: spark.y - Phaser.Math.Between(90, 190),
         alpha: 0,
-        duration: Phaser.Math.Between(900, 1500),
-        delay: Phaser.Math.Between(0, 900),
+        duration: Phaser.Math.Between(850, 1500),
+        delay: Phaser.Math.Between(0, 700),
         repeat: -1,
       });
     }
-    left.forEach((o) => {
-      const x0 = o.x;
-      o.x -= hw;
-      this.tweens.add({ targets: o, x: x0, duration: 480, ease: 'Back.easeOut' });
+
+    left.forEach((object) => {
+      const x = object.x;
+      object.x -= hw;
+      this.tweens.add({ targets: object, x, duration: 500, ease: 'Back.easeOut' });
     });
-    right.forEach((o) => {
-      const x0 = o.x;
-      o.x += hw;
-      this.tweens.add({ targets: o, x: x0, duration: 480, ease: 'Back.easeOut' });
+    right.forEach((object) => {
+      const x = object.x;
+      object.x += hw;
+      this.tweens.add({ targets: object, x, duration: 500, ease: 'Back.easeOut' });
     });
-    disc.setScale(0.2);
-    vs.setScale(0.2);
-    this.tweens.add({ targets: [disc, vs], scale: 1, duration: 520, delay: 250, ease: 'Back.easeOut' });
     root.setAlpha(0);
-    this.tweens.add({ targets: root, alpha: 1, duration: 250 });
+    this.tweens.add({ targets: root, alpha: 1, duration: 280 });
     this.time.delayedCall(800, () => {
       if (bg.scene)
         bg.on('pointerdown', () => {
