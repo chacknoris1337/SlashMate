@@ -37,6 +37,7 @@ import { makeButton } from './buttons.js';
 import { Online, denied } from './online.js';
 import { searchPanel, matchPanel } from './online-ui.js';
 import { magicText } from './typography.js';
+import { setYandexGameplay, yandexLoadingReady } from './yandex.js';
 
 const softSeen = {};
 function softErr(e) {
@@ -649,6 +650,7 @@ class Boot extends Phaser.Scene {
 }
 function goScene(s, key, data = {}) {
   if (s._leaving) return;
+  setYandexGameplay(key === 'game');
   PAUSED = false;
   s._leaving = true;
   const cam = s.cameras.main;
@@ -1286,6 +1288,7 @@ class Lobby extends Phaser.Scene {
     g.lineBetween(gx - 18, 621, gx + 18, 621);
     g.lineBetween(gx - 15, 612, gx + 15, 612);
     g.lineBetween(gx - 15, 630, gx + 15, 630);
+    yandexLoadingReady();
   }
   closeModal() {
     if (this.modal) {
@@ -3014,6 +3017,7 @@ class Main extends SoloEffects {
   end(result) {
     if (this.over) return;
     this.over = true;
+    setYandexGameplay(false);
     const won = result.winner === this.mySide;
     const oldElo = elo;
     this.ratings = result.score.ratings;

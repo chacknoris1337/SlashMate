@@ -12,7 +12,8 @@
     "start": "npm run build && node server/node.js",
     "test": "node --test test/*.test.js",
     "test:browser": "npm run build && node test/browser.js && node test/standalone-browser.js",
-    "pretest": "npm run build"
+    "pretest": "npm run build",
+    "build:yandex": "npm run build && node scripts/build-yandex-zip.js"
   },
   "dependencies": {
     "phaser": "3.90.0",
@@ -20,6 +21,7 @@
   },
   "devDependencies": {
     "esbuild": "0.28.2",
+    "fflate": "^0.8.4",
     "playwright-core": "1.57.0"
   }
 }
