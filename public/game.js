@@ -37,7 +37,23 @@ import { makeButton } from './buttons.js';
 import { Online, denied } from './online.js';
 import { searchPanel, matchPanel } from './online-ui.js';
 import { magicText } from './typography.js';
-import { setYandexGameplay, yandexLoadingReady } from './yandex.js';
+import {
+  buyYandexProduct,
+  ownsYandexProduct,
+  setYandexGameplay,
+  showYandexRewardedVideo,
+  yandexLoadingReady,
+} from './yandex.js';
+import {
+  AD_COOLDOWN_MS,
+  AD_CRYSTAL_REWARD,
+  PASS_MAX_LEVEL,
+  PASS_REWARDS,
+  PASS_XP_PER_LEVEL,
+  PASS_CRYSTAL_COST,
+  passLevel,
+  rollAstralReward,
+} from './economy.js';
 
 const softSeen = {};
 function softErr(e) {
@@ -216,7 +232,50 @@ let wins = loadWins();
 let elo = loadElo();
 const OWNED_KEY = 'cr_owned_v28',
   TOK_KEY = 'cr_tokens_v28',
-  CLAIM_KEY = 'cr_eloclaim_v28';
+  CLAIM_KEY = 'cr_eloclaim_v28',
+  CRYSTAL_KEY = 'cr_crystals_v1',
+  PASS_KEY = 'cr_season_pass_v1',
+  PREMIUM_PRODUCT_ID = 'slashmate_season_pass';
+function loadCrystals() {
+  try {
+    const value = Number(localStorage.getItem(CRYSTAL_KEY));
+    return Number.isFinite(value) && value > 0 ? Math.floor(value) : 0;
+  } catch {
+    return 0;
+  }
+}
+let crystals = loadCrystals();
+function saveCrystals() {
+  try {
+    localStorage.setItem(CRYSTAL_KEY, String(crystals));
+  } catch {}
+}
+function loadPass() {
+  try {
+    const data = JSON.parse(localStorage.getItem(PASS_KEY));
+    if (data && typeof data === 'object') {
+      return {
+        xp: Math.max(0, Number(data.xp) || 0),
+        premium: data.premium === true,
+        claims: Array.isArray(data.claims) ? data.claims.filter((value) => typeof value === 'string') : [],
+        adClaimAt: Math.max(0, Number(data.adClaimAt) || 0),
+      };
+    }
+  } catch {}
+  return { xp: 0, premium: false, claims: [], adClaimAt: 0 };
+}
+let seasonPass = loadPass();
+function savePass() {
+  try {
+    localStorage.setItem(PASS_KEY, JSON.stringify(seasonPass));
+  } catch {}
+}
+function awardPassXp(amount) {
+  const before = passLevel(seasonPass.xp);
+  seasonPass.xp = Math.min(PASS_MAX_LEVEL * PASS_XP_PER_LEVEL, seasonPass.xp + amount);
+  savePass();
+  return passLevel(seasonPass.xp) - before;
+}
 function loadOwned() {
   try {
     const d = JSON.parse(localStorage.getItem(OWNED_KEY));
@@ -957,13 +1016,14 @@ class Lobby extends Phaser.Scene {
     this.add.rectangle(W / 2, H - 90, 8000, 4, 0x3b4250).setDepth(5);
     this.nav = {};
     const tabs = [
-      ['inv', 'Инвентарь', W / 6],
-      ['play', 'Играть', W / 2],
-      ['shop', 'Мастерская', (W * 5) / 6],
+      ['inv', 'Инвентарь', W / 8],
+      ['play', 'Играть', (W * 3) / 8],
+      ['pass', 'Пропуск', (W * 5) / 8],
+      ['shop', 'Мастерская', (W * 7) / 8],
     ];
     tabs.forEach(([k, label, x]) => {
       const bg = this.add
-        .rectangle(x, y, W / 3 - 10, 80, 0x1b2232)
+        .rectangle(x, y, W / 4 - 8, 80, 0x1b2232)
         .setStrokeStyle(3, 0x2c3550)
         .setInteractive({ useHandCursor: true })
         .setDepth(6);
@@ -976,7 +1036,40 @@ class Lobby extends Phaser.Scene {
           .setAngle(40);
       else {
         icon = this.add.graphics();
-        drawCrate(icon, x, y - 14, 0.36);
+        if (k === 'pass') {
+          icon.fillStyle(0x8c68dd, 1);
+          icon.lineStyle(3, 0xe7d8ff, 1);
+          icon.fillPoints(
+            [
+              { x: x, y: y - 34 },
+              { x: x + 8, y: y - 20 },
+              { x: x + 24, y: y - 16 },
+              { x: x + 12, y: y - 4 },
+              { x: x + 15, y: y + 12 },
+              { x: x, y: y + 4 },
+              { x: x - 15, y: y + 12 },
+              { x: x - 12, y: y - 4 },
+              { x: x - 24, y: y - 16 },
+              { x: x - 8, y: y - 20 },
+            ],
+            true,
+          );
+          icon.strokePoints(
+            [
+              { x: x, y: y - 34 },
+              { x: x + 8, y: y - 20 },
+              { x: x + 24, y: y - 16 },
+              { x: x + 12, y: y - 4 },
+              { x: x + 15, y: y + 12 },
+              { x: x, y: y + 4 },
+              { x: x - 15, y: y + 12 },
+              { x: x - 12, y: y - 4 },
+              { x: x - 24, y: y - 16 },
+              { x: x - 8, y: y - 20 },
+            ],
+            true,
+          );
+        } else drawCrate(icon, x, y - 14, 0.36);
       }
       icon.setDepth(7);
       const txt = this.add
@@ -1013,6 +1106,7 @@ class Lobby extends Phaser.Scene {
     });
     if (tab === 'play') this.buildPlay();
     else if (tab === 'shop') this.buildShop();
+    else if (tab === 'pass') this.buildPass();
     else this.buildInv();
     if (changed) {
       this.content.setAlpha(0);
@@ -1718,6 +1812,322 @@ class Lobby extends Phaser.Scene {
     reg(cb.box, 103);
     reg(cb.txt, 104);
   }
+  buildPass() {
+    const c = this.content,
+      add = (o) => {
+        c.add(o);
+        return o;
+      };
+    add(
+      magicText(this, W / 2, 34, "Путь созвездий", {
+        fontSize: "42px",
+      }).setOrigin(0.5),
+    );
+    add(
+      this.add.text(28, 70, `Кристаллы: ${crystals}   ·   Жетоны: ${tokens}`, {
+        fontSize: "22px",
+        color: "#e9d7ff",
+        stroke: "#171323",
+        strokeThickness: 4,
+      }),
+    );
+    const level = passLevel(seasonPass.xp),
+      xpInLevel =
+        level >= PASS_MAX_LEVEL
+          ? PASS_XP_PER_LEVEL
+          : seasonPass.xp % PASS_XP_PER_LEVEL,
+      xpText =
+        level >= PASS_MAX_LEVEL
+          ? "Сезон завершён"
+          : `Уровень ${level}/${PASS_MAX_LEVEL} · ${xpInLevel}/${PASS_XP_PER_LEVEL} опыта`;
+    add(
+      this.add
+        .text(W / 2, 88, xpText, { fontSize: "21px", color: "#c9d5ee" })
+        .setOrigin(0.5),
+    );
+    const premiumLabel = seasonPass.premium
+      ? "Премиум открыт"
+      : `Открыть за ${PASS_CRYSTAL_COST} кристаллов`;
+    makeButton(
+      this,
+      W - 206,
+      80,
+      310,
+      44,
+      premiumLabel,
+      () => this.unlockPremiumWithCrystals(),
+      {
+        fill: seasonPass.premium
+          ? 0x315e47
+          : crystals >= PASS_CRYSTAL_COST
+            ? 0x6d4aa8
+            : 0x2a2f3d,
+        hover: seasonPass.premium ? 0x315e47 : 0x805ac0,
+        stroke: seasonPass.premium ? 0x78d99b : 0xd7b8ff,
+        size: "18px",
+        parent: c,
+      },
+    );
+    makeButton(this, 180, 132, 230, 38, "Бесплатная дорожка", () => {}, {
+      fill: 0x34436b,
+      stroke: 0xffd166,
+      size: "18px",
+      parent: c,
+    });
+    makeButton(
+      this,
+      W - 180,
+      132,
+      230,
+      38,
+      seasonPass.premium ? "Премиальная дорожка" : "Премиум заблокирован",
+      () => {},
+      {
+        fill: seasonPass.premium ? 0x624496 : 0x292536,
+        stroke: 0xcaa8ff,
+        size: "18px",
+        parent: c,
+      },
+    );
+    makeButton(
+      this,
+      W / 2,
+      132,
+      220,
+      38,
+      "Купить через Яндекс",
+      () => this.unlockPremiumWithYandex(),
+      {
+        fill: seasonPass.premium ? 0x315e47 : 0x376b83,
+        hover: 0x43839f,
+        stroke: 0x9dddf3,
+        size: "17px",
+        parent: c,
+      },
+    );
+
+    for (let i = 0; i < PASS_MAX_LEVEL; i++) {
+      const row = Math.floor(i / 6),
+        col = i % 6,
+        x = W / 2 + (col - 2.5) * 185,
+        y = 265 + row * 205,
+        unlocked = i + 1 <= level,
+        free = PASS_REWARDS.free[i],
+        premium = PASS_REWARDS.premium[i];
+      add(
+        this.add
+          .rectangle(x, y, 170, 178, unlocked ? 0x27364a : 0x202633)
+          .setStrokeStyle(3, unlocked ? 0x79c8e8 : 0x465064),
+      );
+      add(
+        this.add
+          .text(x, y - 70, `УРОВЕНЬ ${i + 1}`, {
+            fontSize: "15px",
+            color: "#d9e5f3",
+          })
+          .setOrigin(0.5),
+      );
+      const renderReward = (reward, ry, track, tint) => {
+        const key = `${track}${i + 1}`,
+          claimed = seasonPass.claims.includes(key),
+          eligible = unlocked && (track === "f" || seasonPass.premium),
+          astral = reward.kind === "astral",
+          title = astral
+            ? `${reward.amount} Астральный сундук`
+            : `${reward.amount} ${reward.kind === "crystals" ? "кристаллов" : "жетонов"}`;
+        if (astral) {
+          const emblem = this.add.graphics();
+          emblem.fillStyle(0x59388e, 1);
+          emblem.lineStyle(2, 0xe2c4ff, 1);
+          emblem.fillCircle(x - 57, ry, 15);
+          emblem.strokeCircle(x - 57, ry, 15);
+          emblem.fillStyle(0xffdf81, 1);
+          emblem.fillPoints(
+            [
+              { x: x - 57, y: ry - 10 },
+              { x: x - 54, y: ry - 3 },
+              { x: x - 47, y: ry },
+              { x: x - 54, y: ry + 3 },
+              { x: x - 57, y: ry + 10 },
+              { x: x - 60, y: ry + 3 },
+              { x: x - 67, y: ry },
+              { x: x - 60, y: ry - 3 },
+            ],
+            true,
+          );
+          add(emblem);
+        }
+        add(
+          this.add
+            .text(x + (astral ? 10 : 0), ry, title, {
+              fontSize: astral ? "12px" : "14px",
+              color: tint,
+            })
+            .setOrigin(0.5),
+        );
+        makeButton(
+          this,
+          x,
+          ry + 28,
+          132,
+          30,
+          claimed
+            ? "Получено"
+            : eligible
+              ? "Забрать"
+              : track === "p" && !seasonPass.premium
+                ? "Премиум"
+                : "Закрыто",
+          () => this.claimPassReward(track, i),
+          {
+            fill: claimed ? 0x315e47 : eligible ? 0x3c7551 : 0x292f3b,
+            hover: eligible ? 0x4b9365 : 0x292f3b,
+            stroke: claimed
+              ? 0x78d99b
+              : tint === "#e2c4ff"
+                ? 0xcaa8ff
+                : 0x91c9df,
+            size: "14px",
+            parent: c,
+          },
+        );
+      };
+      renderReward(free, y - 26, "f", "#a9e8ff");
+      renderReward(premium, y + 42, "p", "#e2c4ff");
+    }
+    if (this.passMessage) {
+      add(
+        this.add
+          .text(W / 2, H - 104, this.passMessage, {
+            fontSize: "18px",
+            color: "#ffe08a",
+          })
+          .setOrigin(0.5),
+      );
+    }
+    add(
+      this.add
+        .text(
+          W / 2,
+          H - 80,
+          "Опыт выдаётся за завершённые матчи · победа 45 · поражение 25",
+          {
+            fontSize: "16px",
+            color: "#9ba7bb",
+          },
+        )
+        .setOrigin(0.5),
+    );
+    if (!seasonPass.premium && !this._premiumRestore) {
+      this._premiumRestore = true;
+      void ownsYandexProduct(PREMIUM_PRODUCT_ID)
+        .then((ownedProduct) => {
+          if (ownedProduct && !seasonPass.premium) {
+            seasonPass.premium = true;
+            savePass();
+            if (this.tab === "pass") this.show("pass");
+          }
+        })
+        .finally(() => {
+          this._premiumRestore = false;
+        });
+    }
+  }
+  claimPassReward(track, index) {
+    const reward = PASS_REWARDS[track]?.[index],
+      key = `${track}${index + 1}`;
+    if (
+      !reward ||
+      index + 1 > passLevel(seasonPass.xp) ||
+      (track === "p" && !seasonPass.premium)
+    ) {
+      SFX.play("deny");
+      return;
+    }
+    if (seasonPass.claims.includes(key)) {
+      SFX.play("deny");
+      return;
+    }
+    seasonPass.claims.push(key);
+    if (reward.kind === "tokens") {
+      tokens += reward.amount;
+      saveTokens();
+      this.passMessage = `Получено ${reward.amount} жетонов`;
+    } else if (reward.kind === "crystals") {
+      crystals += reward.amount;
+      saveCrystals();
+      this.passMessage = `Получено ${reward.amount} кристаллов`;
+    } else {
+      const prize = rollAstralReward();
+      if (prize.kind === "crystals") {
+        crystals += prize.amount * reward.amount;
+        saveCrystals();
+      } else {
+        tokens += prize.amount * reward.amount;
+        saveTokens();
+      }
+      this.passMessage = `Астральный сундук · ${prize.rarity}: +${prize.amount * reward.amount} ${prize.kind === "crystals" ? "кристаллов" : "жетонов"}`;
+      this.cameras.main.flash(180, 155, 115, 255);
+    }
+    savePass();
+    SFX.play("reveal");
+    this.show("pass");
+  }
+  unlockPremiumWithCrystals() {
+    if (seasonPass.premium) return;
+    if (crystals < PASS_CRYSTAL_COST) {
+      this.passMessage = `Не хватает ${PASS_CRYSTAL_COST - crystals} кристаллов`;
+      SFX.play("deny");
+      this.show("pass");
+      return;
+    }
+    crystals -= PASS_CRYSTAL_COST;
+    seasonPass.premium = true;
+    saveCrystals();
+    savePass();
+    this.passMessage = "Премиальная дорожка открыта";
+    SFX.play("reveal");
+    this.show("pass");
+  }
+  async unlockPremiumWithYandex() {
+    if (seasonPass.premium) return;
+    const purchase = await buyYandexProduct(PREMIUM_PRODUCT_ID);
+    if (!purchase.ok || !(await ownsYandexProduct(PREMIUM_PRODUCT_ID))) {
+      this.passMessage = "Покупка не подтверждена. Награда не выдана.";
+      this.show("pass");
+      return;
+    }
+    seasonPass.premium = true;
+    savePass();
+    this.passMessage = "Премиальная дорожка открыта через Яндекс Игры";
+    this.show("pass");
+  }
+  async watchRewardAd() {
+    if (this.adBusy) return;
+    const remaining = seasonPass.adClaimAt + AD_COOLDOWN_MS - Date.now();
+    if (remaining > 0) {
+      this.shopMessage = `Следующая награда через ${Math.ceil(remaining / 3600000)} ч.`;
+      this.show("shop");
+      return;
+    }
+    this.adBusy = true;
+    this.shopMessage = "Загрузка рекламы…";
+    this.show("shop");
+    const result = await showYandexRewardedVideo(() => {
+      if (Date.now() < seasonPass.adClaimAt + AD_COOLDOWN_MS) return;
+      crystals += AD_CRYSTAL_REWARD;
+      seasonPass.adClaimAt = Date.now();
+      saveCrystals();
+      savePass();
+      this.shopMessage = `За просмотр получено ${AD_CRYSTAL_REWARD} кристаллов`;
+    });
+    this.adBusy = false;
+    if (!result.available)
+      this.shopMessage = "Реклама доступна только в Яндекс Играх";
+    else if (!result.rewarded)
+      this.shopMessage = "Просмотр не завершён — награда не выдана";
+    this.show("shop");
+  }
   buildShop() {
     const c = this.content,
       add = (o) => {
@@ -1726,14 +2136,30 @@ class Lobby extends Phaser.Scene {
       };
     add(magicText(this, W / 2, 34, 'Мастерская', { fontSize: '42px' }).setOrigin(0.5));
     add(
-      this.add.text(36, 72, 'Жетоны: ' + tokens, {
+      this.add.text(36, 72, `Жетоны: ${tokens}  ·  Кристаллы: ${crystals}`, {
         fontFamily: 'Georgia, serif',
-        fontSize: '30px',
-        color: '#ffe08a',
+        fontSize: '23px',
+        color: '#e8d7ff',
         stroke: '#000',
         strokeThickness: 5,
       }),
     );
+    const adRemaining = Math.max(0, seasonPass.adClaimAt + AD_COOLDOWN_MS - Date.now()),
+      adLabel = this.adBusy
+        ? 'Загрузка рекламы…'
+        : adRemaining > 0
+          ? `Реклама · через ${Math.ceil(adRemaining / 3600000)} ч.`
+          : `Смотреть рекламу · +${AD_CRYSTAL_REWARD} ✦`;
+    makeButton(this, W - 222, 76, 300, 42, adLabel, () => this.watchRewardAd(), {
+      fill: adRemaining > 0 || this.adBusy ? 0x2a2f3d : 0x3e6a83,
+      hover: adRemaining > 0 || this.adBusy ? 0x2a2f3d : 0x4e86a5,
+      stroke: 0x9dddf3,
+      size: '17px',
+      parent: c,
+    });
+    if (this.shopMessage) {
+      add(this.add.text(W / 2, 157, this.shopMessage, { fontSize: '17px', color: '#ffe08a' }).setOrigin(0.5));
+    }
     [
       ['box', 'Ящик', 200],
       ['craft', 'Крафт', 440],
@@ -3040,6 +3466,7 @@ class Main extends SoloEffects {
     saveElo(elo);
     const real = elo - oldElo;
     if (!cz && !repeated) {
+      awardPassXp(won ? 45 : 25);
       if (won) {
         wins++;
         saveWins(wins);

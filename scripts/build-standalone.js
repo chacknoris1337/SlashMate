@@ -30,8 +30,8 @@ function inlineScript(source, type = '') {
 
 let html = template
   .replace('<title>SlashMate · Онлайн</title>', '<title>SlashMate · автономная игра</title>')
-  .replace('<script src="/phaser.min.js"></script>', inlineScript(phaser))
-  .replace('<script type="module" src="/game.js"></script>', inlineScript(outputFiles[0].text, 'module'));
+  .replace('<script src="/phaser.min.js"></script>', () => inlineScript(phaser))
+  .replace('<script type="module" src="/game.js"></script>', () => inlineScript(outputFiles[0].text, 'module'));
 
 for (let i = 0; i < fonts.length; i++) {
   const localUrl = `url('/fonts/${fonts[i]}')`;
