@@ -12,7 +12,84 @@ function makeCanvas(w, h, f) {
   return c;
 }
 
+function drawNewPiece(x, type, fill, line) {
+  x.fillStyle = fill;
+  x.strokeStyle = line;
+  x.lineWidth = 6;
+  const shape = (path) => { x.beginPath(); path(); x.closePath(); x.fill(); x.stroke(); };
+  const base = () => {
+    x.beginPath(); x.roundRect(54, 140, 72, 13, 6); x.fill(); x.stroke();
+    x.beginPath(); x.roundRect(38, 154, 104, 25, 12); x.fill(); x.stroke();
+  };
+  const gun = (y = 87) => {
+    x.beginPath(); x.roundRect(66, y, 84, 13, 5); x.fill(); x.stroke();
+    x.beginPath(); x.roundRect(126, y - 5, 40, 8, 3); x.fill(); x.stroke();
+    x.beginPath(); x.roundRect(82, y + 10, 13, 17, 4); x.fill(); x.stroke();
+    x.beginPath(); x.roundRect(92, y + 20, 20, 5, 2); x.fill(); x.stroke();
+  };
+  if (type === 'chancellor') {
+    shape(() => { x.moveTo(60, 139); x.lineTo(48, 81); x.lineTo(72, 87); x.lineTo(78, 57); x.lineTo(90, 74); x.lineTo(104, 52); x.lineTo(116, 84); x.lineTo(140, 76); x.lineTo(126, 139); });
+    x.beginPath(); x.arc(98, 41, 20, 0, Math.PI * 2); x.fill(); x.stroke();
+    gun(91); base();
+  } else if (type === 'archbishop') {
+    shape(() => { x.moveTo(58, 139); x.lineTo(72, 98); x.lineTo(72, 60); x.lineTo(84, 60); x.lineTo(98, 39); x.lineTo(112, 60); x.lineTo(124, 60); x.lineTo(124, 98); x.lineTo(138, 139); });
+    x.beginPath(); x.arc(98, 33, 7, 0, Math.PI * 2); x.fill();
+    gun(104); base();
+  } else if (type === 'alfil') {
+    shape(() => { x.moveTo(54, 139); x.bezierCurveTo(45, 107, 51, 72, 72, 56); x.bezierCurveTo(75, 29, 111, 24, 128, 48); x.bezierCurveTo(143, 72, 132, 112, 126, 139); });
+    x.beginPath(); x.ellipse(67, 77, 28, 35, -0.25, 0, Math.PI * 2); x.fill(); x.stroke();
+    x.beginPath(); x.moveTo(117, 65); x.bezierCurveTo(156, 67, 157, 103, 135, 119); x.lineTo(128, 126); x.stroke();
+    x.beginPath(); x.arc(106, 58, 4, 0, Math.PI * 2); x.fill(); base();
+  } else if (type === 'grasshopper') {
+    shape(() => { x.moveTo(43, 115); x.bezierCurveTo(56, 82, 98, 64, 137, 77); x.lineTo(154, 88); x.lineTo(136, 101); x.bezierCurveTo(108, 105, 88, 124, 60, 132); });
+    x.beginPath(); x.arc(45, 96, 18, 0, Math.PI * 2); x.fill(); x.stroke();
+    x.fillStyle = line; x.beginPath(); x.arc(40, 94, 4, 0, Math.PI * 2); x.fill(); x.fillStyle = fill;
+    x.lineWidth = 4; x.beginPath(); x.moveTo(33, 80); x.quadraticCurveTo(25, 52, 51, 39); x.moveTo(38, 80); x.quadraticCurveTo(39, 55, 58, 49); x.stroke(); x.lineWidth = 6;
+    x.beginPath(); x.moveTo(78, 112); x.lineTo(94, 147); x.lineTo(120, 143); x.moveTo(103, 103); x.lineTo(119, 132); x.lineTo(142, 131); x.stroke();
+    base();
+  } else if (type === 'dragonbishop') {
+    shape(() => { x.moveTo(55, 140); x.lineTo(64, 92); x.lineTo(85, 82); x.lineTo(90, 48); x.lineTo(111, 38); x.lineTo(126, 52); x.lineTo(116, 74); x.lineTo(138, 87); x.lineTo(132, 140); });
+    shape(() => { x.moveTo(66, 86); x.lineTo(32, 53); x.lineTo(39, 104); x.lineTo(21, 97); x.lineTo(47, 133); x.lineTo(73, 120); });
+    shape(() => { x.moveTo(122, 84); x.lineTo(155, 52); x.lineTo(148, 104); x.lineTo(166, 96); x.lineTo(143, 133); x.lineTo(116, 120); });
+    x.beginPath(); x.arc(115, 49, 3, 0, Math.PI * 2); x.fillStyle = line; x.fill(); x.fillStyle = fill; base();
+  } else if (type === 'dabbaba') {
+    x.beginPath(); x.roundRect(45, 112, 106, 28, 8); x.fill(); x.stroke();
+    x.beginPath(); x.moveTo(56, 112); x.lineTo(66, 76); x.lineTo(130, 76); x.lineTo(140, 112); x.closePath(); x.fill(); x.stroke();
+    x.beginPath(); x.moveTo(55, 124); x.lineTo(140, 124); x.stroke(); base();
+  } else if (type === 'alibaba') {
+    shape(() => { x.moveTo(61, 139); x.lineTo(70, 94); x.lineTo(84, 80); x.lineTo(112, 80); x.lineTo(126, 94); x.lineTo(135, 139); });
+    x.beginPath(); x.ellipse(98, 58, 28, 24, 0, 0, Math.PI * 2); x.fill(); x.stroke();
+    x.beginPath(); x.moveTo(70, 55); x.quadraticCurveTo(91, 12, 126, 46); x.lineTo(117, 50); x.lineTo(132, 61); x.lineTo(109, 66); x.stroke();
+    x.beginPath(); x.moveTo(140, 40); x.lineTo(151, 140); x.stroke();
+    x.beginPath(); x.arc(140, 39, 10, 0, Math.PI * 2); x.fill(); x.stroke(); base();
+  } else if (type === 'ferz') {
+    shape(() => { x.moveTo(58, 139); x.lineTo(65, 84); x.lineTo(77, 65); x.lineTo(89, 81); x.lineTo(99, 55); x.lineTo(109, 81); x.lineTo(122, 65); x.lineTo(133, 84); x.lineTo(140, 139); });
+    x.beginPath(); x.arc(99, 45, 18, 0, Math.PI * 2); x.fill(); x.stroke();
+    gun(99); base();
+  } else if (type === 'weasel') {
+    shape(() => { x.moveTo(55, 139); x.lineTo(61, 103); x.lineTo(79, 88); x.lineTo(72, 57); x.lineTo(96, 34); x.lineTo(121, 49); x.lineTo(137, 72); x.lineTo(124, 95); x.lineTo(137, 139); });
+    x.beginPath(); x.moveTo(81, 53); x.lineTo(74, 31); x.lineTo(94, 43); x.moveTo(112, 48); x.lineTo(132, 34); x.lineTo(125, 61); x.stroke();
+    x.beginPath(); x.arc(111, 62, 4, 0, Math.PI * 2); x.fillStyle = line; x.fill(); x.fillStyle = fill;
+    x.beginPath(); x.arc(146, 91, 14, 0, Math.PI * 2); x.fill(); x.stroke();
+    x.beginPath(); x.arc(146, 91, 5, 0, Math.PI * 2); x.stroke(); base();
+  } else if (type === 'berolina') {
+    shape(() => { x.moveTo(62, 139); x.bezierCurveTo(73, 112, 78, 92, 78, 72); x.bezierCurveTo(55, 42, 80, 15, 101, 23); x.bezierCurveTo(124, 31, 123, 56, 106, 73); x.bezierCurveTo(106, 96, 117, 119, 132, 139); });
+    x.beginPath(); x.moveTo(78, 54); x.quadraticCurveTo(66, 24, 83, 12); x.lineTo(99, 21); x.stroke();
+    x.beginPath(); x.moveTo(102, 101); x.lineTo(142, 111); x.lineTo(132, 121); x.stroke(); base();
+  } else if (type === 'torpedo') {
+    x.save(); x.translate(99, 89); x.rotate(-0.35);
+    x.beginPath(); x.moveTo(-23, 32); x.lineTo(-20, -26); x.quadraticCurveTo(0, -58, 20, -26); x.lineTo(23, 32); x.closePath(); x.fill(); x.stroke();
+    x.beginPath(); x.moveTo(-18, 16); x.lineTo(-42, 38); x.lineTo(-17, 34); x.moveTo(18, 16); x.lineTo(42, 38); x.lineTo(17, 34); x.stroke();
+    x.beginPath(); x.arc(0, -14, 8, 0, Math.PI * 2); x.stroke();
+    x.restore();
+    x.beginPath(); x.moveTo(91, 126); x.lineTo(98, 151); x.lineTo(105, 126); x.fill(); x.stroke(); base();
+  }
+}
 function drawPiece(x, type, fill, line) {
+  if (['chancellor', 'archbishop', 'alfil', 'grasshopper', 'dragonbishop', 'dabbaba', 'alibaba', 'ferz', 'weasel', 'berolina', 'torpedo'].includes(type)) {
+    drawNewPiece(x, type, fill, line);
+    return;
+  }
   x.fillStyle = fill;
   x.strokeStyle = line;
   x.lineWidth = 6;
@@ -1137,6 +1214,44 @@ function drawRifle(x, f, l) {
   x.arc(112, 58, 8, 0, Math.PI);
   x.stroke();
 }
+function drawTurretHead(x, f, l) {
+  x.fillStyle = f;
+  x.strokeStyle = l;
+  x.lineWidth = 6;
+  x.beginPath();
+  x.roundRect(48, 62, 104, 44, 12);
+  x.fill();
+  x.stroke();
+  x.beginPath();
+  x.arc(100, 62, 48, Math.PI, 0);
+  x.closePath();
+  x.fill();
+  x.stroke();
+  x.beginPath();
+  x.roundRect(128, 52, 62, 16, 6);
+  x.fill();
+  x.stroke();
+  x.beginPath();
+  x.arc(100, 82, 10, 0, Math.PI * 2);
+  x.stroke();
+}
+function drawMachineGun(x, f, l) {
+  drawRifle(x, f, l);
+  x.fillStyle = f;
+  x.strokeStyle = l;
+  x.lineWidth = 4;
+  x.beginPath();
+  x.roundRect(148, 48, 46, 20, 5);
+  x.fill();
+  x.stroke();
+  x.lineWidth = 2;
+  for (let i = 0; i < 4; i++) {
+    x.beginPath();
+    x.arc(155 + i * 10, 67, 3, 0, Math.PI * 2);
+    x.fill();
+    x.stroke();
+  }
+}
 function drawPistol(x, f, l) {
   x.fillStyle = f;
   x.strokeStyle = l;
@@ -1642,6 +1757,17 @@ export function prepareArt(scene, challengers) {
       'amazon',
       'dknight',
       'archerstone',
+      'chancellor',
+      'archbishop',
+      'alfil',
+      'grasshopper',
+      'dragonbishop',
+      'dabbaba',
+      'alibaba',
+      'ferz',
+      'weasel',
+      'berolina',
+      'torpedo',
     ].forEach((type) => {
       const dm =
         type === 'wall' ? [360, 180] : type === 'archer' || type === 'archerstone' ? [180, 300] : [180, 180];
@@ -1650,6 +1776,10 @@ export function prepareArt(scene, challengers) {
         makeCanvas(dm[0], dm[1], (x) => drawPiece(x, type, fill, line)),
       );
     });
+    scene.textures.addCanvas(
+      'turret_head_' + side,
+      makeCanvas(200, 120, (x) => drawTurretHead(x, fill, line)),
+    );
     scene.textures.addCanvas(
       'w_sword_' + side,
       makeCanvas(70, 240, (x) => drawSword(x, fill, line)),
@@ -1685,6 +1815,10 @@ export function prepareArt(scene, challengers) {
     scene.textures.addCanvas(
       'w_rifle_' + side,
       makeCanvas(300, 76, (x) => drawRifle(x, fill, line)),
+    );
+    scene.textures.addCanvas(
+      'w_machinegun_' + side,
+      makeCanvas(300, 76, (x) => drawMachineGun(x, fill, line)),
     );
     scene.textures.addCanvas(
       'w_pistol_' + side,
