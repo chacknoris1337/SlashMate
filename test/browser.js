@@ -28,7 +28,7 @@ async function until(read, label, ms = 15000) {
   throw new Error('Timeout: ' + label);
 }
 
-async function client(mobile) {
+async function client(mobile, gameUrl = url) {
   const viewport = mobile ? { width: 844, height: 390 } : { width: 1280, height: 760 };
   const context = await browser.newContext({
     viewport,
@@ -74,7 +74,7 @@ async function client(mobile) {
     await until(() => data.state.rev === rev + 1, 'play ' + card);
     return card;
   };
-  await page.goto(url);
+  await page.goto(gameUrl);
   await page.waitForSelector('#game canvas');
   assert.ok(
     await page.evaluate(() => document.fonts.check('400 32px "Russo One"', 'SLASHMATE Боссы Игрок')),
@@ -85,7 +85,7 @@ async function client(mobile) {
 }
 
 try {
-  const [a, b] = await Promise.all([client(false), client(true)]);
+  const [a, b] = await Promise.all([client(false, new URL('/SlashMate.html', url).href), client(true)]);
   await a.screenshot('home');
   await a.click(640, 621);
   await until(() => a.queued, 'queue');
