@@ -118,6 +118,17 @@ const RECIPES = [
   { res: 'buffalo', a: 'knight', b: 'camel' },
   { res: 'amazon', a: 'queen', b: 'knight' },
   { res: 'dknight', a: 'knight', b: 'knight' },
+  { res: 'chancellor', a: 'bishop', b: 'queen' },
+  { res: 'archbishop', a: 'bishop', b: 'soldier' },
+  { res: 'alfil', a: 'rook', b: 'camel' },
+  { res: 'grasshopper', a: 'knight', b: 'checker' },
+  { res: 'dragonbishop', a: 'bishop', b: 'fire' },
+  { res: 'dabbaba', a: 'archer', b: 'cannon' },
+  { res: 'alibaba', a: 'wizard', b: 'queen' },
+  { res: 'ferz', a: 'queen', b: 'soldier' },
+  { res: 'weasel', a: 'archer', b: 'wizard' },
+  { res: 'berolina', a: 'pawn', b: 'checker' },
+  { res: 'torpedo', a: 'cannon', b: 'fire' },
 ];
 const craftCost = (res) => Math.round(2 + 1.2 * TYPES[res].cost);
 function findRecipe(a, b) {
@@ -169,6 +180,17 @@ const FACTS = {
   tree: 'Дерево без листьев, зато с большой семьёй. Каждая ветка считает себя отдельной личностью.',
   amazon: 'Крюк в одной руке, сабли в другой, и ни одной свободной ладони на случай рукопожатия.',
   dknight: 'Конь на коне. Левый уверен, что ведёт правый, правый про это не в курсе.',
+  chancellor: 'Канцлер выбирает темп переговоров: чем дольше говорит, тем чаще нажимает на спуск.',
+  archbishop: 'Карабин для дальних споров, штык — для тех, кто подошёл слишком близко.',
+  alfil: 'Хобот решает сразу две задачи: поливает поле и отодвигает оппонентов.',
+  grasshopper: 'У кузнечика план простой: прыгнуть на одного, заметить следующего и не останавливаться.',
+  dragonbishop: 'Слон наконец-то взлетел. Дымящийся след — побочный эффект новой мобильности.',
+  dabbaba: 'Турель не ходит по клеткам. Она считает, что клеткам следует подходить к ней.',
+  alibaba: 'Посох тяжёлый, а дорога к врагу короткая — особенно после телепортации.',
+  ferz: 'Ферзь без меча, но с очень убедительным аргументом на расстоянии.',
+  weasel: 'Визель уверен, что рикошет — это просто очень длинный способ попасть в цель.',
+  berolina: 'Беролина умеет сделать шаг назад. Иногда именно это и есть ход вперёд.',
+  torpedo: 'Если план не сработал, у торпеды всё равно есть запасной план: взорваться.',
 };
 const RECIPE_KEY = 'cr_recipes_v43';
 let knownRecipes = (() => {
@@ -1898,6 +1920,17 @@ class Lobby extends Phaser.Scene {
     if (c.ai === 'tree') tr.push('создаёт клонов-саженцев');
     if (c.ai === 'amazon') tr.push('крюк: притягивает врага или рывок; башню бьёт вдвое слабее');
     if (c.ai === 'dknight') tr.push('рывок пронзает врагов');
+    if (c.ai === 'chancellor') tr.push('очередь ускоряется, затем долгая перезарядка');
+    if (c.ai === 'archbishop') tr.push('карабин и штык ближнего боя');
+    if (c.ai === 'alfil') tr.push('топот по области и отталкивающая водяная струя');
+    if (c.ai === 'grasshopper') tr.push('до трёх прыжков подряд');
+    if (c.ai === 'dragonbishop') tr.push('летающий, огненные шары взрываются');
+    if (c.ai === 'dabbaba') tr.push('неподвижная, очередь наносит ей небольшой урон');
+    if (c.ai === 'alibaba') tr.push('телепортируется к врагам, бьёт посохом');
+    if (c.ai === 'ferz') tr.push('только усиленный пистолет, без меча');
+    if (c.ai === 'weasel') tr.push('шары рикошетят от стен и фигур');
+    if (c.berolinaDodge) tr.push('один раз уворачивается назад от любой атаки');
+    if (c.ai === 'torpedo') tr.push('летит прямо; при столкновении или гибели взрывается крестом огня');
     if (type === 'fire') tr.push('замедляет и жжёт всех, даже союзников');
     if (c.craftOnly) tr.push('получить можно только крафтом');
     let ty = cy0 - 300 + rows.length * 32 + 10;

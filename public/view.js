@@ -85,7 +85,7 @@ export class BattleView {
           });
         }
       }
-      u.setState(data);
+      u.setState(this.flip && Number.isFinite(data.aim) ? { ...data, aim: -data.aim } : data);
       const drop = data.drop ? 340 * (1 - Math.cos(((data.drop / 1150) * Math.PI) / 2)) : 0;
       aim(u, data.x, y - drop, (data.jump ?? 0) / 1000, start ? 0 : delay);
     }
@@ -96,12 +96,13 @@ export class BattleView {
       if (fresh) {
         const white = this.side(b.side) === 'white',
           fill = white ? 0xffffff : 0x0d0d0d;
-        const magic = b.type === 'ice' || b.type === 'magic';
-        const r = magic ? 10 : b.type === 'heavy' ? 9 : b.type === 'cannon' ? 11 : 5;
-        const line = magic ? (b.type === 'ice' ? 0x8fd3ff : 0xb36cff) : white ? 0x000000 : 0xffffff;
-        obj = b.type === 'arrow' ? s.add.rectangle(0, 0, 22, 4, fill) : s.add.circle(0, 0, r, fill);
+        const magic = b.type === 'ice' || b.type === 'magic',
+          specialColor = b.type === 'fireball' ? 0xff7438 : b.type === 'water' ? 0x58d9ff : b.type === 'bounce' ? 0xffd166 : null;
+        const r = magic ? 10 : b.type === 'heavy' ? 9 : b.type === 'cannon' || b.type === 'fireball' ? 11 : b.type === 'bounce' ? 8 : 5;
+        const line = specialColor || (magic ? (b.type === 'ice' ? 0x8fd3ff : 0xb36cff) : white ? 0x000000 : 0xffffff);
+        obj = b.type === 'arrow' ? s.add.rectangle(0, 0, 22, 4, fill) : s.add.circle(0, 0, r, specialColor || fill);
         obj.setStrokeStyle(r >= 10 ? 4 : 2, line).setDepth(20);
-        obj.trail = magic ? line : 0xffffff;
+        obj.trail = specialColor || (magic ? line : 0xffffff);
         this.bullets.set(b.id, obj);
       }
       if (b.angle !== undefined) obj.setRotation(this.flip ? -b.angle : b.angle);
@@ -276,6 +277,37 @@ export class BattleView {
         break;
       case 'kingAttack':
         u?.kingAttack(e.sx, this.y(e.sy), this.flip ? -e.a : e.a);
+        break;
+      case 'stomp':
+        SFX.play('ram');
+        s.shock(x, y + CELL * 0.32, e.r || CELL * 1.3, 0xffd166);
+        s.cameras.main.shake(100, 0.003);
+        break;
+      case 'bayonet':
+        SFX.play('thrust');
+        s.fx(x + (u?.look || 1) * CELL * 0.5, y - CELL * 0.4, 0xffd166);
+        break;
+      case 'teleport':
+        if (Number.isFinite(e.fromX)) s.poof(e.fromX, this.y(e.fromY), u?.side);
+        s.ring(x, y, 0xb36cff);
+        s.poof(x, y, u?.side);
+        SFX.play('dash');
+        break;
+      case 'berolinaDodge':
+        s.ring(x, y, 0x8fd3ff);
+        SFX.play('dash');
+        break;
+      case 'turretKick':
+        if (u?.rifle) s.tweens.add({ targets: u.rifle, x: u.rifle.x - u.look * CELL * 0.07, duration: 55, yoyo: true });
+        SFX.play('pistol');
+        break;
+      case 'torpedoBlast':
+        s.boom(x, y);
+        s.shock(x, y, e.r || CELL, 0xff7b35);
+        s.cameras.main.shake(260, 0.012);
+        break;
+      case 'ricochet':
+        s.fx(x, y, 0xffd166);
         break;
       case 'shoot': {
         const large = !['small', 'arrow'].includes(e.type);

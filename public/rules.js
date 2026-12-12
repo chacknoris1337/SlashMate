@@ -450,6 +450,65 @@ const TYPES = {
     craftOnly: true,
     desc: 'Конь на коне: два всадника в одном. Бьёт копьём и делает рывки, которые пронзают всех врагов на пути.',
   },
+  chancellor: {
+    name: 'Канцлер', cost: 7, hp: 220, speed: 30, range: 310, dmg: 13, cd: 0,
+    weapon: 'machinegun', ai: 'chancellor', clip: 8, reload: 2600, firstShot: 650,
+    desc: 'Несёт переносной пулемёт. Открывает огонь редко, затем ускоряет очередь, а после магазина уходит на долгую перезарядку.',
+  },
+  archbishop: {
+    name: 'Архибишоп', cost: 6, hp: 178, speed: 39, range: 190, dmg: 16, cd: 1050,
+    meleeRange: 58, meleeDmg: 31, meleeCd: 850, weapon: 'rifle', ai: 'archbishop', bayonet: true, craftOnly: true,
+    desc: 'Слон с карабином и штыком: стреляет слабее обычного слона и на меньшую дальность, зато опасен вблизи.',
+  },
+  alfil: {
+    name: 'Альфиль', cost: 8, hp: 520, speed: 29, range: 240, dmg: 9, cd: 1500,
+    stompRange: CELL * 1.35, stompDmg: 13, stompCd: 1250, waterKnock: CELL * 1.4,
+    weapon: 'trunk', ai: 'alfil', size: 1.55, hMul: 1.12, shadowW: 1.55, barW: 1.1, craftOnly: true,
+    desc: 'Огромный слон топает, задевая врагов вокруг, а из хобота стреляет водой и отталкивает цель.',
+  },
+  grasshopper: {
+    name: 'Кузнечик', cost: 6, hp: 142, speed: 54, range: 285, dmg: 33, cd: 1700,
+    leapDmg: 32, leapRange: CELL * 4.8, chainRange: CELL * 2.1, maxChain: 3, jumpDur: 470,
+    weapon: 'none', ai: 'grasshopper', size: 1.08,
+    desc: 'Прыгает прямо на врагов и наносит урон при приземлении. Может связать до трёх прыжков подряд.',
+  },
+  dragonbishop: {
+    name: 'Драконбишоп', cost: 8, hp: 205, speed: 34, range: 300, dmg: 38, cd: 2200,
+    weapon: 'staff', ai: 'dragonbishop', aoe: CELL * 0.85, flying: true, size: 1.28, hMul: 1.18,
+    fireball: true, craftOnly: true,
+    desc: 'Летающий слон-дракон. Издали обстреливает врагов огненными шарами, которые взрываются при попадании.',
+  },
+  dabbaba: {
+    name: 'Даббаба', cost: 5, hp: 245, speed: 0, range: 320, dmg: 12, cd: 0,
+    weapon: 'turret', ai: 'dabbaba', clip: 4, reload: 1900, selfDmg: 3, static: true, size: 1.08,
+    desc: 'Неподвижная турель следит за ареной и стреляет короткими очередями по замеченным врагам. Каждый выстрел немного повреждает её.',
+  },
+  alibaba: {
+    name: 'Алибаба', cost: 6, hp: 235, speed: 44, range: 62, dmg: 39, cd: 1050,
+    teleportRange: CELL * 6.2, teleportCd: 4300, weapon: 'staff', ai: 'alibaba', size: 1.02,
+    desc: 'Телепортируется к противникам и бьёт их посохом в ближнем бою.',
+  },
+  ferz: {
+    name: 'Ферз', cost: 7, hp: 390, speed: 38, range: 0, dmg: 0, cd: 0,
+    pistolRange: 265, pistolDmg: 43, pistolCd: 1500, weapon: 'pistol', ai: 'ferz', size: 0.96, craftOnly: true,
+    desc: 'Облегчённый ферзь с обычным запасом здоровья. Меча нет, зато усиленный пистолет бьёт сильно и далеко.',
+  },
+  weasel: {
+    name: 'Визель', cost: 6, hp: 165, speed: 36, range: 320, dmg: 26, cd: 2100,
+    weapon: 'sling', ai: 'weasel', bounceCount: 6, size: 1.0,
+    desc: 'Кидает тяжёлые шары, которые рикошетят от границ доски и фигур, задевая цели на отскоках.',
+  },
+  berolina: {
+    name: 'Беролина', cost: 3, hp: 58, speed: 57, range: 43, dmg: 10, cd: 900,
+    weapon: 'sword', ai: 'pawn', berolinaDodge: true, size: 0.94, craftOnly: true,
+    desc: 'Альтернативная пешка: не делает рывок, зато один раз за жизнь уклоняется назад от любой атаки.',
+  },
+  torpedo: {
+    name: 'Торпеда', cost: 7, hp: 105, speed: 285, range: 0, dmg: 60, cd: 0,
+    weapon: 'none', ai: 'torpedo', aoe: CELL * 1.35, fireDur: 2800, fireDmg: 8, fireTick: 500,
+    size: 1.18, hMul: 0.75,
+    desc: 'Мчится по прямой и взрывается при столкновении или гибели. На месте взрыва загорается крест из пяти огненных клеток.',
+  },
   freeze: {
     name: 'Зелье заморозки',
     cost: 3,
@@ -724,8 +783,11 @@ const ROLE = {
   cannon: 'ranged',
   amazon: 'tank',
   buffalo: 'tank',
+  chancellor: 'ranged', archbishop: 'ranged', alfil: 'tank', grasshopper: 'fast',
+  dragonbishop: 'ranged', dabbaba: 'archer', alibaba: 'fast', ferz: 'ranged',
+  weasel: 'ranged', berolina: 'fast', torpedo: 'spell',
 };
-const FAST_MELEE = ['knight', 'camel', 'jumper', 'checker', 'damka', 'angel', 'samurai', 'dknight'];
+const FAST_MELEE = ['knight', 'camel', 'jumper', 'checker', 'damka', 'angel', 'samurai', 'dknight', 'grasshopper', 'alibaba', 'berolina'];
 const RAR_OF = {
   pawn: 0,
   knight: 0,
@@ -757,6 +819,8 @@ const RAR_OF = {
   buffalo: 4,
   dknight: 5,
   amazon: 5,
+  chancellor: 4, archbishop: 4, alfil: 5, grasshopper: 4, dragonbishop: 5,
+  dabbaba: 4, alibaba: 4, ferz: 4, weasel: 3, berolina: 2, torpedo: 5,
 };
 Object.keys(RAR_OF).forEach((k) => {
   TYPES[k].rarity = RAR_OF[k];
@@ -794,6 +858,9 @@ const THREAT = {
   sapling: 0.3,
   amazon: 2.0,
   dknight: 1.7,
+  chancellor: 1.6, archbishop: 1.4, alfil: 1.8, grasshopper: 1.4,
+  dragonbishop: 1.8, dabbaba: 1.2, alibaba: 1.4, ferz: 1.5, weasel: 1.3,
+  berolina: 0.7, torpedo: 1.6,
 };
 const ALL = [
   'peasant',
@@ -826,6 +893,8 @@ const ALL = [
   'tree',
   'amazon',
   'dknight',
+  'chancellor', 'archbishop', 'alfil', 'grasshopper', 'dragonbishop', 'dabbaba',
+  'alibaba', 'ferz', 'weasel', 'berolina', 'torpedo',
 ];
 const DECK_MAX = 6,
   DECK_MIN = 3;

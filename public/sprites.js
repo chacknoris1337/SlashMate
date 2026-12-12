@@ -138,12 +138,36 @@ export class PieceSprite extends Phaser.GameObjects.Container {
         .setDisplaySize(CELL * (this.cfg.lanceLen || 1.2), CELL * 0.23);
       parts.push(this.lance);
     }
-    if (w === 'rifle') {
+    if (w === 'rifle' || w === 'machinegun') {
       this.rifle = s.add
-        .image(CELL * 0.26, -CELL * 0.24, 'w_rifle_' + sd)
+        .image(CELL * 0.26, -CELL * 0.24, (w === 'machinegun' ? 'w_machinegun_' : 'w_rifle_') + sd)
         .setOrigin(0.25, 0.55)
-        .setDisplaySize(CELL * 1.0, CELL * 0.25);
+        .setDisplaySize(CELL * (w === 'machinegun' ? 1.05 : 1.0), CELL * 0.25);
       parts.push(this.rifle);
+      if (this.cfg.bayonet) {
+        const g = s.add.graphics();
+        g.lineStyle(3, sd === 'white' ? 0x101116 : 0xffffff, 1);
+        g.beginPath();
+        g.moveTo(CELL * 1.02, -CELL * 0.21);
+        g.lineTo(CELL * 1.35, -CELL * 0.15);
+        g.lineTo(CELL * 1.02, -CELL * 0.09);
+        g.strokePath();
+        parts.push(g);
+      }
+    }
+    if (w === 'pistol') {
+      this.pistol = s.add
+        .image(CELL * 0.3, -CELL * 0.1, 'w_pistol_' + sd)
+        .setOrigin(0.2, 0.45)
+        .setDisplaySize(CELL * 0.6, CELL * 0.3);
+      parts.push(this.pistol);
+    }
+    if (w === 'sling') {
+      this.sling = s.add
+        .image(CELL * 0.32, -CELL * 0.2, 'w_bow_' + sd)
+        .setOrigin(0.5, 0.5)
+        .setDisplaySize(CELL * 0.42, CELL * 0.72);
+      parts.push(this.sling);
     }
     if (w === 'shotgun') {
       this.shotgun = s.add
@@ -151,6 +175,13 @@ export class PieceSprite extends Phaser.GameObjects.Container {
         .setOrigin(0.25, 0.55)
         .setDisplaySize(CELL * 1.15, CELL * 0.3);
       parts.push(this.shotgun);
+    }
+    if (this.type === 'dabbaba') {
+      this.turretHead = s.add
+        .image(0, -CELL * 0.72, 'turret_head_' + sd)
+        .setOrigin(0.5, 0.66)
+        .setDisplaySize(CELL * 1.08, CELL * 0.65);
+      parts.push(this.turretHead);
     }
     return { parts };
   }
@@ -365,6 +396,7 @@ export class PieceSprite extends Phaser.GameObjects.Container {
 
   setState(data) {
     this.setLook(data.look);
+    if (this.turretHead && Number.isFinite(data.aim)) this.turretHead.setRotation(data.aim);
     this.bar.width = this.barW * (data.hp / this.cfg.hp);
     this.ice.setVisible(!!data.ice);
     if (data.slow) this.sprite.setTint(0xff9a6a);

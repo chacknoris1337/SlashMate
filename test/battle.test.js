@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Battle } from '../public/battle.js';
-import { ALL, MODES, TYPES, cellX, cellY, MAX_MANA } from '../public/rules.js';
+import { ALL, MODES, TYPES, CELL, cellX, cellY, MAX_MANA } from '../public/rules.js';
 
 const make = (deck, mode = 'standard', masters = []) =>
   new Battle({ mode, white: { deck, masters }, black: { deck, masters } });
@@ -12,6 +12,124 @@ function play(b, side, card, c, r) {
 function advance(b, ms) {
   for (let i = 0; i < ms; i += 40) b.step(40);
 }
+
+test('the 11 new figures are catalogued and their signature attacks run in the battle model', () => {
+  const types = ['chancellor', 'archbishop', 'alfil', 'grasshopper', 'dragonbishop', 'dabbaba', 'alibaba', 'ferz', 'weasel', 'berolina', 'torpedo'];
+  assert.equal(ALL.length, 41);
+  for (const type of types) {
+    assert.ok(ALL.includes(type), `${type} is in the collection`);
+    assert.ok(TYPES[type].desc);
+    assert.ok(TYPES[type].rarity >= 0);
+  }
+
+  const battle = make(types.slice(0, 3));
+  const x = cellX(5), y = cellY(6);
+  const addStillTarget = (world, px, py, type = 'bishop') => {
+    const target = world.addUnit(px, py, 'black', type);
+    target.frozenT = 30000;
+    return target;
+  };
+
+  const chancellor = battle.addUnit(x, y, 'white', 'chancellor');
+  addStillTarget(battle, x + CELL * 2.5, y);
+  advance(battle, 4300);
+  assert.ok(chancellor.machineReload > 0, 'the accelerated magazine ends in a reload');
+
+  const bayonetBattle = make(['pawn', 'bishop', 'rook']);
+  const archbishop = bayonetBattle.addUnit(x, y, 'white', 'archbishop');
+  const bayonetTarget = bayonetBattle.addUnit(x + CELL * 0.45, y, 'black', 'bishop');
+  bayonetTarget.frozenT = 30000;
+  advance(bayonetBattle, 300);
+  assert.ok(bayonetTarget.hp < bayonetTarget.max, 'the archibishop stabs nearby targets');
+  assert.ok(bayonetBattle.events.some((event) => event.kind === 'bayonet'));
+
+  const alfilBattle = make(['pawn', 'bishop', 'rook']);
+  const alfil = alfilBattle.addUnit(x, y, 'white', 'alfil');
+  const stompTarget = alfilBattle.addUnit(x + CELL * 0.35, y, 'black', 'bishop');
+  stompTarget.frozenT = 30000;
+  advance(alfilBattle, 180);
+  assert.ok(stompTarget.hp < stompTarget.max, 'the elephant stomp damages nearby units');
+  assert.ok(alfilBattle.events.some((event) => event.kind === 'stomp'));
+  assert.ok(alfilBattle.events.some((event) => event.kind === 'shoot' && event.type === 'water'));
+  advance(alfilBattle, 700);
+  assert.ok(Math.hypot(alfil.x - stompTarget.x, alfil.y - stompTarget.y) > CELL,
+    'the water stream knocks the target away');
+
+  const hopperBattle = make(['pawn', 'bishop', 'rook']);
+  const hopper = hopperBattle.addUnit(x, y, 'white', 'grasshopper');
+  addStillTarget(hopperBattle, x + CELL * 2, y);
+  addStillTarget(hopperBattle, x + CELL * 3.1, y + CELL * 0.35);
+  advance(hopperBattle, 2000);
+  assert.ok(hopperBattle.events.filter((event) => event.kind === 'jump' && event.id === hopper.id).length >= 2,
+    'a kill-range jump chains into another leap');
+
+  const dragonBattle = make(['pawn', 'bishop', 'rook']);
+  const dragon = dragonBattle.addUnit(x, y, 'white', 'dragonbishop');
+  const primary = dragonBattle.addUnit(x + CELL * 2.2, y, 'black', 'bishop');
+  const splash = dragonBattle.addUnit(primary.x + CELL * 0.2, y, 'black', 'bishop');
+  primary.frozenT = splash.frozenT = 30000;
+  advance(dragonBattle, 1100);
+  assert.ok(dragonBattle.events.some((event) => event.kind === 'shoot' && event.type === 'fireball'));
+  assert.ok(splash.hp < splash.max, 'fireballs splash nearby pieces');
+  assert.ok(dragon.cfg.flying);
+
+  const turretBattle = make(['pawn', 'bishop', 'rook']);
+  const turret = turretBattle.addUnit(x, y, 'white', 'dabbaba');
+  const turretTarget = turretBattle.addUnit(x + CELL * 2.2, y, 'black', 'bishop');
+  turretTarget.frozenT = 30000;
+  advance(turretBattle, 500);
+  assert.ok(turret.hp < turret.max, 'the turret pays a small health cost for its bursts');
+  assert.ok(turretBattle.events.some((event) => event.kind === 'shoot'));
+
+  const teleportBattle = make(['pawn', 'bishop', 'rook']);
+  const alibaba = teleportBattle.addUnit(x, y, 'white', 'alibaba');
+  const teleTarget = teleportBattle.addUnit(x + CELL * 4, y, 'black', 'dabbaba');
+  advance(teleportBattle, 2100);
+  assert.ok(teleportBattle.events.some((event) => event.kind === 'teleport'));
+  assert.ok(Math.hypot(alibaba.x - teleTarget.x, alibaba.y - teleTarget.y) < CELL * 1.5);
+
+  const ferzBattle = make(['pawn', 'bishop', 'rook']);
+  const ferz = ferzBattle.addUnit(x, y, 'white', 'ferz');
+  const ferzTarget = ferzBattle.addUnit(x + CELL * 2, y, 'black', 'bishop');
+  ferzTarget.frozenT = 30000;
+  advance(ferzBattle, 600);
+  assert.ok(ferzTarget.hp < ferzTarget.max, 'the ferz fires its boosted pistol');
+  assert.equal(ferz.cfg.weapon, 'pistol');
+
+  const weaselBattle = make(['pawn', 'bishop', 'rook']);
+  const weasel = weaselBattle.addUnit(x, y, 'white', 'weasel');
+  const weaselTarget = weaselBattle.addUnit(x + CELL * 2, y, 'black', 'bishop');
+  const ball = weaselBattle.bullets.length;
+  weaselBattle.shoot(weasel, weaselTarget, weasel.cfg.dmg, 'bounce', 0.48, -0.12);
+  const bounce = weaselBattle.bullets[ball];
+  bounce.x = 20; bounce.y = y; bounce.vx = -bounce.speed; bounce.vy = 0; bounce.bounces = 2;
+  advance(weaselBattle, 40);
+  assert.ok(bounce.vx > 0 && bounce.bounces < 2, 'the ball reflects off the board edge');
+
+  const berolinaBattle = make(['pawn', 'bishop', 'rook']);
+  const berolina = berolinaBattle.addUnit(x, y, 'white', 'berolina');
+  const attacker = { x, y: y - CELL, side: 'black', type: 'bishop' };
+  berolina.hurt(20, false, true, attacker);
+  assert.equal(berolina.hp, berolina.max, 'the first incoming attack is dodged');
+  assert.equal(berolina.berolinaDodged, true);
+  berolina.hurt(20, false, true, attacker);
+  assert.equal(berolina.hp, berolina.max - 20, 'the dodge is once per life');
+
+  const torpedoBattle = make(['pawn', 'bishop', 'rook']);
+  const torpedo = torpedoBattle.addUnit(x, y, 'white', 'torpedo');
+  const impactTarget = torpedoBattle.addUnit(x + CELL * 0.8, y, 'black', 'bishop');
+  impactTarget.frozenT = 30000;
+  advance(torpedoBattle, 100);
+  assert.ok(!torpedoBattle.units.includes(torpedo), 'collision detonates the torpedo');
+  assert.equal(torpedoBattle.zones.length, 5, 'the blast lays down a five-cell fire cross');
+  assert.ok(impactTarget.hp < impactTarget.max);
+
+  const deathBattle = make(['pawn', 'bishop', 'rook']);
+  const doomed = deathBattle.addUnit(x, y, 'white', 'torpedo');
+  doomed.hurt(doomed.hp, true, true, { side: 'black', type: 'bishop', x: x + CELL, y });
+  assert.equal(deathBattle.zones.length, 5, 'being destroyed also leaves the fire cross');
+  assert.ok(deathBattle.events.some((event) => event.kind === 'torpedoBlast'));
+});
 
 test('placement: board, both sides, hand revision, cost, two-cell obstacles', () => {
   const b = make(['wall', 'pawn', 'knight']);
@@ -77,7 +195,7 @@ test('a destroyed tower releases a king; only the king ends the match', () => {
   assert.equal(b.now, 0);
 });
 
-test('all 30 cards, both mastery variants and all modes run without a browser', () => {
+test('all cards, both mastery variants and all modes run without a browser', () => {
   for (const mode of Object.keys(MODES)) {
     for (let i = 0; i < ALL.length; i += 3) {
       const deck = ALL.slice(i, i + 3);

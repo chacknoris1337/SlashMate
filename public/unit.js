@@ -97,6 +97,23 @@ export class Unit {
     this.wallTarget = null;
     this.vx = 0;
     this.vy = 0;
+    this.machineShots = 0;
+    this.machineTimer = 0;
+    this.machineReload = 0;
+    this.machineFired = 0;
+    this.turretShots = 0;
+    this.turretTimer = 0;
+    this.turretReload = 0;
+    this.turretAngle = 0;
+    this.bayonetCd = 0;
+    this.stompCd = 0;
+    this.waterCd = 0;
+    this.teleportCd = 1800;
+    this.chainJumps = 0;
+    this.berolinaDodged = false;
+    this.evadeT = 0;
+    this.torpedoHeading = null;
+    this.torpedoExploded = false;
   }
   effect(kind, data) {
     this.world.emit(kind, this.x, this.y, { id: this.id, ...data });
@@ -141,6 +158,24 @@ export class Unit {
     )
       src.hurt(this.cfg.thorns, false, true, null);
     if (src && src.side && src.side !== this.side && (src.type || src.label)) this.lastSrc = src;
+    if (this.cfg.berolinaDodge && !this.berolinaDodged && src?.side && src.side !== this.side) {
+      this.berolinaDodged = true;
+      const sx = Number.isFinite(src.x) ? src.x : this.x,
+        sy = Number.isFinite(src.y) ? src.y : this.y + (this.side === 'white' ? -1 : 1),
+        dx = this.x - sx,
+        dy = this.y - sy,
+        d = Math.hypot(dx, dy) || 1,
+        m = CELL * 0.4;
+      this.moveTo(
+        clamp(this.x + (dx / d) * CELL * 1.55, BX + m, BX + BW - m),
+        clamp(this.y + (dy / d) * CELL * 1.55, BY + m, BY + BH - m),
+        260,
+      );
+      this.evadeT = 300;
+      this.effect('berolinaDodge');
+      this.note('Уклонение!');
+      return;
+    }
     if ((this.airborne || this.cfg.flying) && !ranged) return;
     if (
       this.jumpBuffT > 0 &&
@@ -188,6 +223,7 @@ export class Unit {
   die() {
     if (this.dead) return;
     this.dead = true;
+    if (this.type === 'torpedo') this.world.torpedoBlast(this);
     if (this.heldBy) {
       this.heldBy.shield = null;
       this.heldBy = null;
@@ -446,6 +482,17 @@ export class Unit {
         }
       } else this.note('Прыжок!');
     }
+    if (this.type === 'grasshopper') {
+      const next = this.enemy();
+      if (next && next.d <= this.cfg.chainRange && this.chainJumps < this.cfg.maxChain - 1) {
+        this.chainJumps++;
+        this.jumpVictim = next.o;
+        this.jumpVictimDmg = this.cfg.leapDmg;
+        this.startJump(next.o.x, next.o.y, 0, next.o);
+        return;
+      }
+      this.chainJumps = 0;
+    }
     this.kState = 'in';
     this.flanking = false;
   }
@@ -546,6 +593,12 @@ export class Unit {
     this.pistolCd = Math.max(0, this.pistolCd - dt);
     this.jumpCd = Math.max(0, this.jumpCd - dt);
     this.hopCd = Math.max(0, this.hopCd - dt);
+    this.machineReload = Math.max(0, this.machineReload - dt);
+    this.turretReload = Math.max(0, this.turretReload - dt);
+    this.bayonetCd = Math.max(0, this.bayonetCd - dt);
+    this.stompCd = Math.max(0, this.stompCd - dt);
+    this.waterCd = Math.max(0, this.waterCd - dt);
+    this.teleportCd = Math.max(0, this.teleportCd - dt);
     this.moving = false;
     if (this.airborne) {
       this.jumpUpdate(dt);
@@ -558,6 +611,11 @@ export class Unit {
       this.frozenT -= dt;
       this.moving = false;
       this.dashing = false;
+      return;
+    }
+    if (this.evadeT > 0) {
+      this.evadeT = Math.max(0, this.evadeT - dt);
+      this.moving = true;
       return;
     }
     if (this.jumpBuffT > 0 && this.cfg.speed > 0 && !this.heldBy) {
@@ -608,9 +666,18 @@ export class Unit {
     else if (ai === 'tree') this.treeAI(t, dt);
     else if (ai === 'amazon') this.amazonAI(t, dt);
     else if (ai === 'dknight') this.dknightAI(t, dt);
-    else if (ai === 'bishop') this.bishopAI(t, dt);
+    else if (ai === 'bishop' || ai === 'dragonbishop') this.bishopAI(t, dt);
     else if (ai === 'rook') this.rookAI(t, dt);
     else if (ai === 'queen') this.queenAI(t, dt);
+    else if (ai === 'chancellor') this.chancellorAI(t, dt);
+    else if (ai === 'archbishop') this.archbishopAI(t, dt);
+    else if (ai === 'alfil') this.alfilAI(t, dt);
+    else if (ai === 'grasshopper') this.grasshopperAI(t, dt);
+    else if (ai === 'dabbaba') this.dabbabaAI(t, dt);
+    else if (ai === 'alibaba') this.alibabaAI(t, dt);
+    else if (ai === 'ferz') this.ferzAI(t, dt);
+    else if (ai === 'weasel') this.weaselAI(t, dt);
+    else if (ai === 'torpedo') this.torpedoAI(t, dt);
     this.clampToBoard();
   }
   radius(t) {
@@ -1020,6 +1087,169 @@ export class Unit {
     this.kWait = 1300;
     this.effect('turn');
   }
+  chancellorAI(t, dt) {
+    if (t.d > this.cfg.range + this.radius(t)) {
+      this.advance(t, dt, this.cfg.speed);
+      return;
+    }
+    this.setLook(t.o.x >= this.x ? 1 : -1);
+    if (this.machineReload > 0) return;
+    if (this.machineShots <= 0) {
+      this.machineShots = this.cfg.clip;
+      this.machineFired = 0;
+      this.machineTimer = 0;
+    }
+    this.machineTimer -= dt;
+    if (this.machineTimer > 0) return;
+    this.world.shoot(this, t.o, this.cfg.dmg, 'small', 0.7, 0.1);
+    this.machineShots--;
+    this.machineFired++;
+    if (this.machineShots > 0) {
+      this.machineTimer = Math.max(100, this.cfg.firstShot - this.machineFired * 70);
+    } else {
+      this.machineReload = this.cfg.reload;
+      this.note('Перезарядка');
+    }
+  }
+  archbishopAI(t, dt) {
+    if (t.kind === 'unit' && t.d <= this.cfg.meleeRange) {
+      if (this.bayonetCd <= 0) {
+        this.bayonetCd = this.cfg.meleeCd;
+        this.setLook(t.o.x >= this.x ? 1 : -1);
+        this.effect('bayonet');
+        this.hit(t, this.cfg.meleeDmg, 0xffd166);
+      }
+      return;
+    }
+    if (t.d <= this.cfg.range + this.radius(t)) {
+      if (this.cd <= 0) {
+        this.cd = this.cfg.cd;
+        this.shoot(t, this.cfg.dmg);
+      }
+      return;
+    }
+    this.advance(t, dt, this.cfg.speed);
+  }
+  alfilAI(t, dt) {
+    if (t.kind === 'unit' && t.d <= this.cfg.stompRange && this.stompCd <= 0) {
+      this.stompCd = this.cfg.stompCd;
+      this.effect('stomp', { r: this.cfg.stompRange });
+      for (const u of [...this.world.units]) {
+        if (u.side !== this.side && !u.dead && u.landed && !u.cfg.obstacle && distance(this.x, this.y, u.x, u.y) <= this.cfg.stompRange)
+          u.hurt(this.cfg.stompDmg, false, false, this);
+      }
+      const tower = this.world.towers.find((tw) => tw.side !== this.side);
+      if (tower && distance(this.x, this.y, tower.x, tower.y) <= this.cfg.stompRange + TOWER.radius)
+        tower.hurt(this.cfg.stompDmg);
+    }
+    if (t.d <= this.cfg.range + this.radius(t)) {
+      if (this.waterCd <= 0) {
+        this.waterCd = this.cfg.cd;
+        this.world.shoot(this, t.o, this.cfg.dmg, 'water', 0.58, -0.12);
+      }
+      return;
+    }
+    this.advance(t, dt, this.cfg.speed);
+  }
+  grasshopperAI(t, dt) {
+    if (this.cd <= 0 && t.d <= this.cfg.leapRange && (t.kind === 'unit' || t.kind === 'tower')) {
+      this.cd = this.cfg.cd;
+      this.chainJumps = 0;
+      this.jumpVictim = t.o;
+      this.jumpVictimDmg = this.cfg.leapDmg;
+      const extra = t.kind === 'tower' ? TOWER.radius * 0.8 : 0;
+      const dx = t.o.x - this.x, dy = t.o.y - this.y, d = Math.hypot(dx, dy) || 1;
+      this.startJump(t.o.x + dx / d * extra, t.o.y + dy / d * extra, 0, t.o);
+      return;
+    }
+    this.advance(t, dt, this.cfg.speed);
+  }
+  dabbabaAI(t, dt) {
+    if (t.d > this.cfg.range + this.radius(t)) {
+      this.turretShots = 0;
+      this.turretAngle = wrapAngle(this.turretAngle + dt * 0.0018);
+      this.moving = false;
+      return;
+    }
+    const wanted = Math.atan2(t.o.y - this.y, t.o.x - this.x);
+    this.turretAngle = wrapAngle(this.turretAngle + clamp(wrapAngle(wanted - this.turretAngle), -dt * 0.004, dt * 0.004));
+    this.setLook(t.o.x >= this.x ? 1 : -1);
+    if (this.turretReload > 0) return;
+    if (this.turretShots <= 0) {
+      this.turretShots = this.cfg.clip;
+      this.turretTimer = 0;
+    }
+    this.turretTimer -= dt;
+    if (this.turretTimer > 0) return;
+    this.world.shoot(this, t.o, this.cfg.dmg, 'small', 0.65, -0.05);
+    this.turretShots--;
+    this.selfHurt(this.cfg.selfDmg, true);
+    this.effect('turretKick');
+    if (this.turretShots > 0) this.turretTimer = 170;
+    else {
+      this.turretReload = this.cfg.reload;
+      this.note('Остывает');
+    }
+  }
+  alibabaAI(t, dt) {
+    if (this.teleportCd <= 0 && t.kind === 'unit' && t.d > this.cfg.range * 1.5 && t.d <= this.cfg.teleportRange) {
+      const dx = this.x - t.o.x, dy = this.y - t.o.y, d = Math.hypot(dx, dy) || 1;
+      const fromX = this.x, fromY = this.y, m = CELL * 0.5;
+      this.x = clamp(t.o.x + dx / d * CELL * 0.9, BX + m, BX + BW - m);
+      this.y = clamp(t.o.y + dy / d * CELL * 0.9, BY + m, BY + BH - m);
+      this.teleportCd = this.cfg.teleportCd;
+      this.effect('teleport', { fromX, fromY });
+      this.note('Телепорт!');
+      return;
+    }
+    if (t.d <= this.cfg.range + this.radius(t)) {
+      if (this.cd <= 0) {
+        this.cd = this.cfg.cd;
+        this.hit(t, this.cfg.dmg, 0xb36cff);
+      }
+      return;
+    }
+    this.advance(t, dt, this.cfg.speed);
+  }
+  ferzAI(t, dt) {
+    if (t.d <= this.cfg.pistolRange + this.radius(t)) {
+      this.setLook(t.o.x >= this.x ? 1 : -1);
+      if (this.pistolCd <= 0) {
+        this.pistolCd = this.cfg.pistolCd;
+        this.world.shoot(this, t.o, this.cfg.pistolDmg, 'heavy', 0.52, 0.16);
+      }
+      return;
+    }
+    this.advance(t, dt, this.cfg.speed);
+  }
+  weaselAI(t, dt) {
+    if (t.d <= this.cfg.range + this.radius(t)) {
+      this.setLook(t.o.x >= this.x ? 1 : -1);
+      if (this.cd <= 0) {
+        this.cd = this.cfg.cd;
+        this.world.shoot(this, t.o, this.cfg.dmg, 'bounce', 0.48, -0.12);
+      }
+      return;
+    }
+    this.advance(t, dt, this.cfg.speed);
+  }
+  torpedoAI(t, dt) {
+    if (!this.torpedoHeading) {
+      const dx = t.o.x - this.x, dy = t.o.y - this.y, d = Math.hypot(dx, dy) || 1;
+      this.torpedoHeading = { x: dx / d, y: dy / d };
+      this.setLook(dx >= 0 ? 1 : -1);
+      this.note('Запуск!');
+    }
+    const h = this.torpedoHeading, step = (this.cfg.speed * dt) / 1000;
+    this.x += h.x * step;
+    this.y += h.y * step;
+    this.moving = true;
+    const collision = this.world.units.some((u) => u !== this && !u.dead && u.landed && distance(this.x, this.y, u.x, u.y) < CELL * 0.46);
+    const tower = this.world.towers.find((tw) => tw.side !== this.side && distance(this.x, this.y, tw.x, tw.y) < TOWER.radius + CELL * 0.4);
+    const m = CELL * 0.4;
+    if (collision || tower || this.x <= BX + m || this.x >= BX + BW - m || this.y <= BY + m || this.y >= BY + BH - m)
+      this.die();
+  }
   bishopAI(t, dt) {
     if (t.d <= this.cfg.range + this.radius(t)) {
       if (this.cd <= 0) {
@@ -1371,9 +1601,10 @@ export class Unit {
   }
 
   shoot(t, dmg) {
-    const { cannon, arrow, weapon, freeze, heavy } = this.cfg;
+    const { cannon, arrow, weapon, freeze, heavy, fireball } = this.cfg;
     if (cannon) this.world.shoot(this, t.o, dmg, 'cannon', 0.4, -0.24);
     else if (arrow) this.world.shoot(this, t.o, dmg, 'arrow', 0.35, -0.9);
+    else if (fireball) this.world.shoot(this, t.o, dmg, 'fireball', 0.4, -0.6);
     else if (weapon === 'staff') this.world.shoot(this, t.o, dmg, freeze ? 'ice' : 'magic', 0.4, -0.6);
     else if (weapon === 'rifle') this.world.shoot(this, t.o, dmg, heavy ? 'heavy' : 'shot', 0.75, 0.16);
     else this.world.shoot(this, t.o, dmg, 'small', 0.6, 0.3);

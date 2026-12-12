@@ -239,22 +239,102 @@ export class Battle {
     const x = u.x + u.look * CELL * dx,
       y = u.y + CELL * dy;
     const { aoe, freeze } = u.cfg;
-    const speed = type === 'cannon' ? 430 : type === 'arrow' ? 820 : 620;
-    this.bullets.push({
+    const speed = type === 'cannon' ? 430 : type === 'arrow' ? 820 : type === 'small' ? 900 : type === 'water' ? 500 : 620;
+    const bullet = {
       id: this.nextId++,
       x,
       y,
-      target,
+      target: type === 'bounce' ? null : target,
       type,
       side: u.side,
+      ownerId: u.id,
       dmg,
       speed,
       aoe,
       freeze,
-      crit: type !== 'arrow' && type !== 'small',
+      knock: type === 'water' ? u.cfg.waterKnock : 0,
+      crit: type !== 'arrow' && type !== 'small' && type !== 'bounce' && type !== 'water',
       src: { x: u.x, y: u.y, side: u.side, type: u.type },
-    });
+    };
+    if (type === 'bounce') {
+      const a = Math.atan2(target.y - y, target.x - x);
+      bullet.vx = Math.cos(a) * speed;
+      bullet.vy = Math.sin(a) * speed;
+      bullet.bounces = u.cfg.bounceCount || 5;
+      bullet.life = 6500;
+      bullet.hitIds = new Set([u.id]);
+    }
+    this.bullets.push(bullet);
     this.emit('shoot', x, y, { id: u.id, type });
+  }
+  torpedoBlast(torpedo) {
+    if (torpedo.torpedoExploded) return;
+    torpedo.torpedoExploded = true;
+    const src = { x: torpedo.x, y: torpedo.y, side: torpedo.side, type: torpedo.type };
+    const blast = { side: torpedo.side, dmg: torpedo.cfg.dmg, aoe: torpedo.cfg.aoe, crit: true, src };
+    this.blast(blast, torpedo.x, torpedo.y);
+    this.emit('torpedoBlast', torpedo.x, torpedo.y, { r: torpedo.cfg.aoe });
+    for (const [dx, dy] of [[0, 0], [0, -1], [1, 0], [0, 1], [-1, 0]]) {
+      this.zones.push({
+        id: this.nextId++, x: torpedo.x + dx * CELL, y: torpedo.y + dy * CELL,
+        side: torpedo.side, type: 'fire', half: CELL * 0.52,
+        t: torpedo.cfg.fireDur, burn: torpedo.cfg.fireDmg,
+      });
+    }
+  }
+  ricochetStep(b, dt) {
+    b.life -= dt;
+    const step = (b.speed * dt) / 1000;
+    const nx = b.x + (b.vx / b.speed) * step;
+    const ny = b.y + (b.vy / b.speed) * step;
+    let bounced = false;
+    const edge = CELL * 0.36;
+    if (nx < BX + edge || nx > BX + BW - edge) {
+      b.vx *= -1;
+      b.x = clamp(nx, BX + edge, BX + BW - edge);
+      bounced = true;
+    } else b.x = nx;
+    if (ny < BY + edge || ny > BY + BH - edge) {
+      b.vy *= -1;
+      b.y = clamp(ny, BY + edge, BY + BH - edge);
+      bounced = true;
+    } else b.y = ny;
+    if (bounced) b.bounces--;
+
+    let hit = null, hitDistance = Infinity;
+    for (const unit of this.units) {
+      if (unit.dead || !unit.landed || unit.id === b.ownerId || b.hitIds.has(unit.id)) continue;
+      const d = distance(b.x, b.y, unit.x, unit.y);
+      if (d < CELL * 0.34 && d < hitDistance) { hit = unit; hitDistance = d; }
+    }
+    const tower = this.towers.find((t) => t.side !== b.side && !b.hitIds.has(t.id));
+    if (!hit && tower && distance(b.x, b.y, tower.x, tower.y) < TOWER.radius * 0.65) {
+      hit = tower;
+      hitDistance = distance(b.x, b.y, tower.x, tower.y);
+    }
+    if (hit) {
+      b.hitIds.add(hit.id);
+      if (hit.side !== b.side) {
+        if (hit instanceof Tower) hit.hurt(b.dmg);
+        else hit.hurt(b.dmg, false, true, b.src);
+      }
+      if (hit instanceof Tower) {
+        const a = Math.atan2(b.y - hit.y, b.x - hit.x);
+        b.vx = Math.cos(a) * b.speed;
+        b.vy = Math.sin(a) * b.speed;
+      } else {
+        const d = Math.hypot(b.x - hit.x, b.y - hit.y) || 1;
+        const nx = (b.x - hit.x) / d, ny = (b.y - hit.y) / d;
+        const dot = b.vx * nx + b.vy * ny;
+        b.vx -= 2 * dot * nx;
+        b.vy -= 2 * dot * ny;
+      }
+      b.bounces--;
+      b.x += (b.vx / b.speed) * CELL * 0.38;
+      b.y += (b.vy / b.speed) * CELL * 0.38;
+      this.emit('ricochet', b.x, b.y, { id: b.id, side: b.side });
+    }
+    return b.life <= 0 || b.bounces <= 0;
   }
   blast(b, x, y) {
     this.emit('blast', x, y, { r: b.aoe });
@@ -269,9 +349,13 @@ export class Battle {
   }
   updateBullets(dt) {
     for (let i = this.bullets.length - 1; i >= 0; i--) {
-      const b = this.bullets[i],
-        t = b.target;
-      if (t.dead) {
+      const b = this.bullets[i];
+      if (b.type === 'bounce') {
+        if (this.ricochetStep(b, dt)) this.bullets.splice(i, 1);
+        continue;
+      }
+      const t = b.target;
+      if (!t || t.dead) {
         this.bullets.splice(i, 1);
         continue;
       }
@@ -284,6 +368,15 @@ export class Battle {
         else {
           t.hurt(b.dmg, b.crit, true, b.src);
           if (b.freeze) t.freeze?.(b.freeze);
+          if (b.knock && t.moveTo && !t.dead && t.type !== 'king' && !t.airborne) {
+            const ux = t.x - b.src.x, uy = t.y - b.src.y, d = Math.hypot(ux, uy) || 1, m = CELL * 0.4;
+            t.moveTo(
+              clamp(t.x + (ux / d) * b.knock, BX + m, BX + BW - m),
+              clamp(t.y + (uy / d) * b.knock, BY + m, BY + BH - m),
+              280,
+            );
+            t.frozenT = Math.max(t.frozenT, 380);
+          }
         }
         this.bullets.splice(i, 1);
       } else {
@@ -337,6 +430,7 @@ export class Battle {
         hp: round(u.hp),
         master: u.cfg.master,
         look: u.look,
+        aim: u.type === 'dabbaba' ? Math.round(u.turretAngle * 1000) / 1000 : undefined,
         moving: u.moving || undefined,
         dash: u.dashing || !!u.pierce || undefined,
         stealth: u.stealth || undefined,
@@ -350,7 +444,8 @@ export class Battle {
         .map((b) => ({
           ...pos(b),
           type: b.type,
-          angle: b.type === 'arrow' ? Math.atan2(b.target.y - b.y, b.target.x - b.x) : undefined,
+          angle: b.type === 'arrow' ? Math.atan2(b.target.y - b.y, b.target.x - b.x)
+            : b.type === 'bounce' ? Math.atan2(b.vy, b.vx) : undefined,
         })),
       zones: this.zones.filter(visible).map((z) => ({ ...pos(z), type: z.type })),
       events: this.events.filter((e) => (e.kind === 'rating' ? e.side === side : visible(e))),
