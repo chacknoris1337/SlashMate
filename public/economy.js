@@ -6,32 +6,32 @@ export const AD_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 export const PASS_REWARDS = {
   free: [
-    { kind: "tokens", amount: 50 },
+    { kind: "tokens", amount: 20 },
+    { kind: "crystals", amount: 10 },
+    { kind: "astral", amount: 1 },
+    { kind: "tokens", amount: 30 },
+    { kind: "crystals", amount: 15 },
+    { kind: "astral", amount: 1 },
+    { kind: "tokens", amount: 40 },
+    { kind: "crystals", amount: 20 },
+    { kind: "astral", amount: 1 },
+    { kind: "tokens", amount: 55 },
     { kind: "crystals", amount: 25 },
     { kind: "astral", amount: 1 },
-    { kind: "tokens", amount: 80 },
-    { kind: "crystals", amount: 35 },
-    { kind: "astral", amount: 1 },
-    { kind: "tokens", amount: 120 },
-    { kind: "crystals", amount: 45 },
-    { kind: "astral", amount: 1 },
-    { kind: "tokens", amount: 180 },
-    { kind: "crystals", amount: 65 },
-    { kind: "astral", amount: 2 },
   ],
   premium: [
+    { kind: "crystals", amount: 30 },
+    { kind: "tokens", amount: 55 },
+    { kind: "astral", amount: 1 },
+    { kind: "crystals", amount: 45 },
+    { kind: "tokens", amount: 75 },
+    { kind: "astral", amount: 1 },
     { kind: "crystals", amount: 60 },
-    { kind: "tokens", amount: 120 },
+    { kind: "tokens", amount: 100 },
     { kind: "astral", amount: 1 },
     { kind: "crystals", amount: 80 },
-    { kind: "tokens", amount: 180 },
-    { kind: "astral", amount: 1 },
-    { kind: "crystals", amount: 120 },
-    { kind: "tokens", amount: 250 },
+    { kind: "tokens", amount: 130 },
     { kind: "astral", amount: 2 },
-    { kind: "crystals", amount: 160 },
-    { kind: "tokens", amount: 350 },
-    { kind: "astral", amount: 3 },
   ],
 };
 
@@ -40,6 +40,16 @@ export function passLevel(xp) {
     0,
     Math.min(PASS_MAX_LEVEL, Math.floor(Math.max(0, xp) / PASS_XP_PER_LEVEL)),
   );
+}
+
+export function passRewardStatus(track, index, pass) {
+  const rewardTrack = track === "p" ? PASS_REWARDS.premium : track === "f" ? PASS_REWARDS.free : null;
+  if (!rewardTrack?.[index]) return "missing";
+  const key = `${track}${index + 1}`;
+  if (pass.claims?.includes(key)) return "claimed";
+  if (index + 1 > passLevel(pass.xp)) return "level-locked";
+  if (track === "p" && !pass.premium) return "premium-locked";
+  return "claimable";
 }
 
 export function rollAstralReward(random = Math.random) {
@@ -52,12 +62,12 @@ export function rollAstralReward(random = Math.random) {
 
   const range =
     rarity === "Искра"
-      ? { tokens: [45, 80], crystals: [5, 10], crystalChance: 0.18 }
+      ? { tokens: [20, 35], crystals: [3, 5], crystalChance: 0.18 }
       : rarity === "Зарево"
-        ? { tokens: [100, 175], crystals: [12, 24], crystalChance: 0.34 }
+        ? { tokens: [45, 70], crystals: [8, 12], crystalChance: 0.34 }
         : rarity === "Сверхновая"
-          ? { tokens: [220, 340], crystals: [32, 55], crystalChance: 0.5 }
-          : { tokens: [450, 650], crystals: [80, 120], crystalChance: 0.72 };
+          ? { tokens: [90, 140], crystals: [18, 28], crystalChance: 0.5 }
+          : { tokens: [180, 250], crystals: [40, 60], crystalChance: 0.72 };
   const kind = random() < range.crystalChance ? "crystals" : "tokens";
   const [min, max] = range[kind];
   return { rarity, kind, amount: min + Math.floor(random() * (max - min + 1)) };
