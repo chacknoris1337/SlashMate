@@ -13,6 +13,7 @@ const CLOUD_SAVE_KEYS = [
 const CLOUD_SAVE_KEY_SET = new Set(CLOUD_SAVE_KEYS);
 let cloudPlayer = null;
 let cloudSaveEnabled = false;
+let cloudPreparationGeneration = 0;
 let cloudSaveDirty = false;
 let cloudSaveTimer = null;
 let cloudSaveWrite = Promise.resolve(true);
@@ -273,11 +274,13 @@ export async function flushYandexCloudSave(flush = true) {
   return cloudSaveWrite;
 }
 
-async function loadCloudIntoLocalStorage(player) {
+async function loadCloudIntoLocalStorage(player, preparationGeneration = null) {
   if (typeof player?.getData !== 'function' || typeof player?.setData !== 'function')
     return { ok: false, reason: 'storage-unavailable' };
   try {
     const result = await player.getData([CLOUD_SAVE_KEY]);
+    if (preparationGeneration !== null && preparationGeneration !== cloudPreparationGeneration)
+      return { ok: false, enabled: false, reason: 'cancelled' };
     const remote = validCloudSnapshot(result?.[CLOUD_SAVE_KEY]) ? result[CLOUD_SAVE_KEY] : null;
     const local = readLocalCloudValues();
     const storage = localStorageRef();
@@ -307,13 +310,20 @@ async function loadCloudIntoLocalStorage(player) {
   }
 }
 
+export function cancelYandexCloudSavePreparation() {
+  cloudPreparationGeneration++;
+}
+
 export async function prepareYandexCloudSave() {
-  const sdk = await initYandex();
-  if (!sdk?.getPlayer) return { ok: false, enabled: false, reason: 'unavailable' };
+  const generation = ++cloudPreparationGeneration;
   try {
+    const sdk = await initYandex();
+    if (generation !== cloudPreparationGeneration) return { ok: false, enabled: false, reason: 'cancelled' };
+    if (!sdk?.getPlayer) return { ok: false, enabled: false, reason: 'unavailable' };
     const player = await sdk.getPlayer();
+    if (generation !== cloudPreparationGeneration) return { ok: false, enabled: false, reason: 'cancelled' };
     if (!player?.isAuthorized?.()) return { ok: true, enabled: false, reason: 'unauthorized' };
-    return await loadCloudIntoLocalStorage(player);
+    return await loadCloudIntoLocalStorage(player, generation);
   } catch (error) {
     console.warn('Yandex player initialization for cloud saves failed', error);
     return { ok: false, enabled: false, reason: 'load-failed' };
