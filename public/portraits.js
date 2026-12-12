@@ -321,3 +321,248 @@ export function drawMittens(ctx) {
   ctx.restore();
   finish(ctx);
 }
+
+export function drawHikaru(ctx) {
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const b = brushes(ctx);
+  const { path, line, oval, gradient, pair } = b;
+
+  // Dark tropical shirt, open collar, and a few hand-drawn fruit prints.
+  path(
+    'M3 256 Q8 215 34 198 Q57 181 88 181 L128 201 L168 181 Q199 181 222 198 Q248 216 253 256Z',
+    gradient(36, 188, 201, 258, '#49664b', '#293d39', '#1e292e'),
+    '#17232a',
+    3,
+  );
+  path('M94 150 H162 L164 192 L128 222 L91 192Z', gradient(102, 154, 152, 204, '#d99b74', '#f2bd96'));
+  path('M81 178 L111 190 L128 214 L101 203 L80 188Z', '#b7b5a4', '#35433e', 2.5);
+  path('M175 178 L145 190 L128 214 L155 203 L176 188Z', '#b7b5a4', '#35433e', 2.5);
+  path('M112 193 L128 211 L144 193 L137 232 L128 239 L119 232Z', '#34433e');
+  line('M128 218 V255', '#d7c7a6', 2);
+  pair(() => {
+    oval(128, 231, 2.4, 2.4, '#dbc99f');
+    oval(128, 247, 2.4, 2.4, '#dbc99f');
+  });
+
+  const leaf = (cx, cy, scale, angle, color) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.scale(scale, scale);
+    path('M0 0 C-9 -14 -27 -22 -31 -45 C-8 -43 5 -28 0 0Z', color, '#263d2d', 1.6);
+    line('M-1 -2 Q-14 -23 -27 -39', '#aac76b', 1.5);
+    ctx.restore();
+  };
+  const pineapple = (cx, cy, scale) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    leaf(0, -13, 0.55, -0.5, '#81a949');
+    leaf(2, -14, 0.55, 0.45, '#9cb957');
+    leaf(0, -15, 0.48, 0, '#6d913d');
+    path(
+      'M-12 -12 Q0 -20 12 -12 L10 11 Q0 20 -10 11Z',
+      gradient(-8, -12, 9, 14, '#ffd76e', '#e39028'),
+      '#8d5527',
+      1.8,
+    );
+    for (let yy = -8; yy <= 8; yy += 6) {
+      line(`M-8 ${yy} L8 ${yy + 4}`, '#a96725', 1.15);
+      line(`M8 ${yy} L-8 ${yy + 4}`, '#fff0a4', 1.05);
+    }
+    ctx.restore();
+  };
+  leaf(30, 222, 1.05, -0.95, '#78a34b');
+  leaf(226, 222, 1.05, 0.95, '#78a34b');
+  leaf(43, 251, 0.7, -1.0, '#a3bb4f');
+  leaf(213, 251, 0.7, 1.0, '#a3bb4f');
+  pineapple(63, 225, 1.1);
+  pineapple(193, 222, 0.98);
+  pineapple(119, 245, 0.72);
+
+  // Ears and a relaxed, warm face.
+  pair(() => {
+    path('M70 96 Q58 90 61 111 Q63 129 77 131 L85 120Z', gradient(63, 98, 77, 128, '#e9ab88', '#c77d61'));
+    oval(73, 112, 4.5, 7, '#bd7059');
+  });
+  path(
+    'M128 31 C91 29 70 54 72 91 L76 126 Q80 152 99 166 Q112 177 128 178 Q145 177 158 165 Q177 150 181 125 L184 91 C186 54 165 29 128 31Z',
+    gradient(88, 49, 157, 167, '#f6c9a4', '#eeb18b', '#ce866b'),
+    '#5c3531',
+    1.5,
+  );
+  // Full, soft-edged beard with a joined moustache.
+  path(
+    'M76 106 Q88 115 96 112 Q111 119 128 116 Q148 117 161 109 Q170 112 181 102 L178 133 Q172 158 151 171 Q140 181 128 185 Q112 181 102 172 Q82 159 77 137Z',
+    gradient(94, 112, 148, 180, '#514846', '#342e2f', '#242326'),
+    '#242225',
+    2,
+  );
+  path('M88 137 Q100 158 123 162 Q103 159 91 148Z M168 132 Q159 155 141 164 Q160 154 170 143Z', '#73635a');
+  pair(() => {
+    path('M100 119 Q112 108 127 118 Q128 127 117 130 Q106 128 100 119Z', '#392c2b');
+    path('M99 121 Q111 124 122 121 Q114 134 102 129Z', '#fffaf0');
+    path('M98 116 Q104 106 116 107 L126 112 Q112 110 101 120Z', '#302827');
+  });
+  // Short brushed hair, with one small lifted wave instead of headphones.
+  path(
+    'M72 104 Q62 82 68 58 Q73 32 96 27 Q102 13 118 18 Q128 4 139 16 Q161 8 170 28 Q190 39 189 68 L182 106 L172 85 Q169 67 157 57 Q139 70 117 58 Q99 52 85 74 L80 101Z',
+    gradient(85, 17, 162, 94, '#27252a', '#18171c', '#121319'),
+    '#342d32',
+    2,
+  );
+  path('M86 43 Q100 20 127 23 Q112 29 104 43 Q126 31 146 28 Q132 42 109 47Z', '#474147');
+  path('M151 30 Q172 33 177 53 L170 47 Q166 38 151 30Z', '#3c383d');
+  pair(() => {
+    path('M83 91 Q97 82 116 90 L114 96 Q98 91 85 98Z', '#3a2b2c');
+    path('M85 101 Q97 94 110 101 Q102 111 88 106Z', '#fff8ed');
+    oval(99, 102, 4.3, 4.8, '#46362f');
+    oval(100, 100, 1.5, 1.7, '#fff');
+    path('M84 88 Q98 79 114 86 L116 90 Q101 84 87 93Z', '#272226');
+    oval(91, 126, 10, 5.5, '#d97c6f40', -0.12);
+  });
+  path('M121 102 Q125 115 119 124 Q126 128 135 124 Q129 121 131 102Z', '#d38b70');
+  line('M123 124 Q128 127 133 124', '#b96858', 1.5);
+  path('M102 140 Q119 148 130 146 Q142 145 154 137 Q147 157 129 158 Q111 157 102 140Z', '#302829');
+  path('M107 141 Q128 145 150 139 Q141 150 129 150 Q116 149 107 141Z', '#fffaf0');
+  line('M115 159 Q129 165 141 157', '#ce8875', 2);
+  line('M88 117 Q92 113 96 114 M160 113 Q166 111 170 116', '#775047', 1.2);
+  finish(ctx);
+}
+
+export function drawMartin(ctx) {
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const { path, line, oval, gradient } = brushes(ctx);
+
+  // A dark russet robe and long neck keep the small side-profile silhouette clear.
+  path(
+    'M2 258 Q8 217 39 196 Q70 178 106 179 L140 186 Q189 177 220 199 Q249 220 254 258Z',
+    gradient(82, 186, 168, 258, '#784430', '#563022', '#382322'),
+    '#2f201f',
+    3,
+  );
+  path('M94 142 Q123 151 160 136 L167 201 Q139 220 99 202Z', gradient(104, 152, 157, 206, '#e2a184', '#bb705d'));
+  path('M85 179 Q111 190 138 183 L121 211 Q97 208 78 193Z', '#9c563f', '#472b26', 2);
+  path('M154 177 Q170 168 184 156 L190 178 Q174 196 146 202Z', '#a35b41', '#472b26', 2);
+
+  // Short swept-back hair and a visible ear on the far side.
+  path(
+    'M69 111 Q54 84 64 56 Q74 26 112 22 Q153 15 181 38 Q202 55 194 91 L184 116 Q169 91 151 83 Q132 72 111 87 Q89 92 77 121Z',
+    gradient(84, 24, 165, 98, '#51474a', '#29252a', '#393034'),
+    '#272227',
+    2,
+  );
+  path('M76 48 Q96 22 130 27 Q108 36 93 54 Q121 38 150 37 Q129 51 105 60Z', '#6a5c5b');
+  path('M144 27 Q177 32 184 60 Q172 46 158 44Z', '#75635e');
+  oval(178, 112, 14, 19, gradient(168, 103, 188, 125, '#f0b494', '#c77c66'));
+  oval(179, 112, 5, 8, '#b96855');
+
+  // Three-quarter face turned toward the left: strong brow, long nose, one dominant eye.
+  path(
+    'M105 39 Q139 31 165 51 Q181 65 179 94 L176 129 Q171 150 151 164 Q131 177 111 164 L91 153 Q78 145 77 127 L67 119 Q58 114 67 106 L78 96 Q75 76 84 57Z',
+    gradient(88, 48, 151, 161, '#ffe0bd', '#eeb28e', '#d88c75'),
+    '#62423b',
+    1.7,
+  );
+  path('M80 75 Q88 59 101 57 L94 91 L82 101Z', '#f7cba8');
+  path('M147 81 Q163 83 170 104 L163 119 Q156 105 144 104Z', '#cc826c38');
+  // Profile nose, with a subtle tip and nostril.
+  path(
+    'M91 82 Q84 99 68 107 Q62 112 73 116 L91 118 Q99 114 96 106Z',
+    gradient(74, 100, 91, 117, '#ffd2ad', '#df9279'),
+    '#a75f54',
+    1.5,
+  );
+  line('M70 112 Q76 115 82 113', '#ab6457', 1.8);
+  path('M85 87 Q97 78 111 85 Q103 90 91 91Z', '#39282a');
+  oval(99, 94, 7.6, 5.8, '#fffaf0');
+  oval(96, 94, 3.8, 4.4, '#382a29');
+  oval(95.5, 92.7, 1.3, 1.3, '#fff');
+  path('M82 83 Q93 73 110 79 L115 84 Q99 79 85 89Z', '#34282c');
+  // A full, broad beard joins into the moustache and tapers to the chest.
+  path(
+    'M77 117 Q92 124 104 118 Q119 123 135 117 Q155 116 172 104 L176 132 Q166 157 146 168 Q132 181 119 189 Q103 180 92 169 Q78 157 76 137Z',
+    gradient(92, 119, 145, 182, '#30292b', '#17191e', '#292225'),
+    '#1b1a1e',
+    2.4,
+  );
+  path('M86 137 Q96 159 119 174 Q98 164 87 149Z M160 130 Q154 153 137 166 Q154 154 166 138Z', '#514044');
+  path(
+    'M81 119 Q95 108 110 115 Q118 120 129 114 Q145 108 161 116 Q151 131 135 128 Q119 122 107 130 Q93 131 81 119Z',
+    '#282125',
+  );
+  path('M83 119 Q99 118 109 121 Q101 130 92 127Z', '#fff6e8');
+  path('M88 139 Q103 143 117 138 Q111 150 98 148Z', '#bc6758');
+  line('M92 149 Q102 153 111 148', '#d99c80', 2);
+  // A few etched beard strands catch the light.
+  line('M97 151 Q105 164 115 169 M145 137 Q140 151 132 157 M123 157 V172', '#746064', 1.4);
+  finish(ctx);
+}
+
+export function drawEngine32(ctx) {
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  const { path, line, oval, gradient } = brushes(ctx);
+  const metal = gradient(86, 38, 174, 219, '#f1f3f0', '#aeb4b4', '#72787c');
+
+  // Five bright pins on each edge, with inset bands for the metallic step.
+  for (let i = 0; i < 5; i++) {
+    const px = 68 + i * 25,
+      py = 39 + i * 39;
+    path(`M${px} 9 H${px + 14} V45 H${px}Z`, '#292d31');
+    path(`M${px + 2} 10 H${px + 12} V39 H${px + 2}Z`, metal, '#41464a', 1.4);
+    path(`M${px + 2} 27 H${px + 12} V34 H${px + 2}Z`, '#8d9395');
+    path(`M${px} 211 H${px + 14} V247 H${px}Z`, '#292d31');
+    path(`M${px + 2} 217 H${px + 12} V246 H${px + 2}Z`, metal, '#41464a', 1.4);
+    path(`M${px + 2} 221 H${px + 12} V229 H${px + 2}Z`, '#858b8f');
+
+    path(`M9 ${py} H45 V${py + 14} H9Z`, '#292d31');
+    path(`M10 ${py + 2} H39 V${py + 12} H10Z`, metal, '#41464a', 1.4);
+    path(`M27 ${py + 2} H34 V${py + 12} H27Z`, '#898f92');
+    path(`M211 ${py} H247 V${py + 14} H211Z`, '#292d31');
+    path(`M217 ${py + 2} H246 V${py + 12} H217Z`, metal, '#41464a', 1.4);
+    path(`M221 ${py + 2} H229 V${py + 12} H221Z`, '#898f92');
+  }
+
+  // Heavy square package, recessed screen and tiny status notch.
+  path('M60 42 Q60 30 73 30 H183 Q196 30 196 43 V213 Q196 226 183 226 H73 Q60 226 60 213Z', '#202428');
+  path(
+    'M52 42 Q52 31 66 31 H190 Q204 31 204 45 V211 Q204 225 190 225 H66 Q52 225 52 211Z',
+    gradient(76, 32, 181, 225, '#53585c', '#34393d', '#222629'),
+    '#1a1d20',
+    3.5,
+  );
+  path(
+    'M65 54 Q65 47 74 47 H182 Q191 47 191 56 V200 Q191 209 182 209 H74 Q65 209 65 200Z',
+    '#34393d',
+    '#25292c',
+    2,
+  );
+  path(
+    'M74 55 H177 L189 67 V190 Q189 201 178 201 H76 Q70 201 70 193 V62Z',
+    gradient(82, 55, 161, 203, '#464c50', '#3d4246', '#34393d'),
+  );
+  // The clipped green corner is the chip's single bright accent.
+  path('M160 55 H181 Q188 55 188 63 V86Z', '#b2d14a');
+  path('M160 55 L188 83', null, '#d5e58b', 2);
+  // Inner bevel and restrained glass highlight.
+  line('M76 62 H151 M76 62 V185', '#777d80', 1.4);
+  path('M78 73 Q78 69 82 68 H105 L83 90 H78Z', '#ffffff14');
+  oval(67, 46, 2.4, 2.4, '#abb0b1');
+  oval(189, 46, 2.4, 2.4, '#171a1c');
+  oval(67, 210, 2.4, 2.4, '#171a1c');
+  oval(189, 210, 2.4, 2.4, '#a4aaab');
+
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 66px "Russo One", system-ui, sans-serif';
+  ctx.fillStyle = '#292d30';
+  ctx.fillText('32', 130, 128);
+  ctx.fillStyle = gradient(105, 93, 157, 158, '#eef0ed', '#c5c9c8', '#a7adae');
+  ctx.fillText('32', 126, 124);
+  ctx.restore();
+  finish(ctx);
+}
