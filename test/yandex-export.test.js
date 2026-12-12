@@ -12,5 +12,7 @@ test('Yandex Games archive has a single root index and platform SDK bootstrap', 
   assert.match(html, /window\.SLASHMATE_WS_URL = "wss:\/\/[^\"]+\/ws";/);
   assert.match(html, /LoadingAPI/);
   assert.match(html, /GameplayAPI/);
-  assert.doesNotMatch(html, /src="\/(?:game|phaser\.min)\.js"/);
+  assert.match(html, /slashmate_cloud_save_v1/);
+  assert.match(html, /setData/);
+  assert.doesNotMatch(html, /src="\/(?:game|bootstrap|phaser\.min)\.js"/);
 });

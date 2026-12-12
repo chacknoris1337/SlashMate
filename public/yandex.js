@@ -3,6 +3,21 @@ let gameplayActive = false;
 let loadingSignalSent = false;
 
 export const YANDEX_ELO_LEADERBOARD = 'slashmateelo';
+const CLOUD_SAVE_KEY = 'slashmate_cloud_save_v1';
+const CLOUD_LOCAL_UPDATED_KEY = 'cr_cloud_save_updated_v1';
+const CLOUD_SAVE_KEYS = [
+  'cr_settings_v38', 'cr_mute', 'cr_mode_v43', 'cr_deck_v22', 'cr_wins_v22', 'cr_elo_v25',
+  'cr_owned_v28', 'cr_tokens_v28', 'cr_eloclaim_v28', 'cr_crystals_v1', 'cr_season_pass_v1',
+  'cr_airoster_v42', 'cr_mastery_v50', 'cr_recipes_v43', 'cr_beaten_v38',
+];
+const CLOUD_SAVE_KEY_SET = new Set(CLOUD_SAVE_KEYS);
+let cloudPlayer = null;
+let cloudSaveEnabled = false;
+let cloudSaveDirty = false;
+let cloudSaveTimer = null;
+let cloudSaveWrite = Promise.resolve(true);
+let cloudStorageHooksInstalled = false;
+let cloudLifecycleHooksInstalled = false;
 
 export function initYandex() {
   if (sdkPromise) return sdkPromise;
@@ -80,6 +95,251 @@ export async function submitYandexElo(score) {
     console.warn('Yandex ELO leaderboard submission failed', error);
     return { ok: false, reason: 'submit-failed' };
   }
+}
+
+function localStorageRef() {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+function readLocalCloudValues() {
+  const storage = localStorageRef();
+  if (!storage) return {};
+  const values = {};
+  for (const key of CLOUD_SAVE_KEYS) {
+    try {
+      const value = storage.getItem(key);
+      if (typeof value === 'string') values[key] = value;
+    } catch {}
+  }
+  return values;
+}
+
+function parseCloudJson(value) {
+  try {
+    const parsed = JSON.parse(value);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function mergeJsonArrayValues(localValue, cloudValue) {
+  const local = parseCloudJson(localValue);
+  const cloud = parseCloudJson(cloudValue);
+  if (!Array.isArray(local) && !Array.isArray(cloud)) return localValue ?? cloudValue;
+  return JSON.stringify([...new Set([...(Array.isArray(cloud) ? cloud : []), ...(Array.isArray(local) ? local : [])])]);
+}
+
+function mergeLegacyCloudValues(local, cloud) {
+  const merged = { ...cloud, ...local };
+  const maxKeys = ['cr_wins_v22', 'cr_elo_v25', 'cr_tokens_v28', 'cr_crystals_v1', 'cr_eloclaim_v28'];
+  for (const key of maxKeys) {
+    if (local[key] === undefined && cloud[key] === undefined) continue;
+    const a = Number.parseInt(local[key], 10);
+    const b = Number.parseInt(cloud[key], 10);
+    merged[key] = String(Math.max(Number.isFinite(a) ? a : 0, Number.isFinite(b) ? b : 0));
+  }
+  for (const key of ['cr_owned_v28', 'cr_airoster_v42', 'cr_recipes_v43', 'cr_beaten_v38']) {
+    if (local[key] !== undefined || cloud[key] !== undefined)
+      merged[key] = mergeJsonArrayValues(local[key], cloud[key]);
+  }
+  if (local['cr_mastery_v50'] !== undefined || cloud['cr_mastery_v50'] !== undefined) {
+    const a = parseCloudJson(local['cr_mastery_v50']) || {};
+    const b = parseCloudJson(cloud['cr_mastery_v50']) || {};
+    const dups = { ...(b.dups || {}), ...(a.dups || {}) };
+    for (const key of new Set([...Object.keys(a.dups || {}), ...Object.keys(b.dups || {})]))
+      dups[key] = Math.max(Number(a.dups?.[key]) || 0, Number(b.dups?.[key]) || 0);
+    merged['cr_mastery_v50'] = JSON.stringify({
+      dups,
+      done: [...new Set([...(b.done || []), ...(a.done || [])])],
+      use: [...new Set([...(b.use || []), ...(a.use || [])])],
+    });
+  }
+  if (local['cr_season_pass_v1'] !== undefined || cloud['cr_season_pass_v1'] !== undefined) {
+    const a = parseCloudJson(local['cr_season_pass_v1']) || {};
+    const b = parseCloudJson(cloud['cr_season_pass_v1']) || {};
+    merged['cr_season_pass_v1'] = JSON.stringify({
+      xp: Math.max(Number(a.xp) || 0, Number(b.xp) || 0),
+      premium: a.premium === true || b.premium === true,
+      claims: [...new Set([...(Array.isArray(b.claims) ? b.claims : []), ...(Array.isArray(a.claims) ? a.claims : [])])],
+      adClaimAt: Math.max(Number(a.adClaimAt) || 0, Number(b.adClaimAt) || 0),
+    });
+  }
+  return merged;
+}
+
+function validCloudSnapshot(value) {
+  return Boolean(
+    value && typeof value === 'object' && value.version === 1 && Number.isFinite(value.updatedAt) &&
+    value.values && typeof value.values === 'object' && !Array.isArray(value.values),
+  );
+}
+
+function applyCloudValues(values) {
+  const storage = localStorageRef();
+  if (!storage) return;
+  for (const key of CLOUD_SAVE_KEYS) {
+    try {
+      if (typeof values[key] === 'string') storage.setItem(key, values[key]);
+      else storage.removeItem(key);
+    } catch {}
+  }
+}
+
+function setCloudLocalUpdatedAt(time) {
+  const storage = localStorageRef();
+  if (!storage) return;
+  try {
+    storage.setItem(CLOUD_LOCAL_UPDATED_KEY, String(time));
+  } catch {}
+}
+
+function installCloudStorageHooks() {
+  if (cloudStorageHooksInstalled) return;
+  const storage = localStorageRef();
+  if (!storage) return;
+  for (const method of ['setItem', 'removeItem']) {
+    try {
+      const original = storage[method];
+      if (typeof original !== 'function') continue;
+      const wrapped = function (key, value) {
+        const result = original.call(this, key, value);
+        if (this === storage && CLOUD_SAVE_KEY_SET.has(String(key))) scheduleCloudSave();
+        return result;
+      };
+      Object.defineProperty(storage, method, { configurable: true, writable: true, value: wrapped });
+    } catch (error) {
+      console.warn('Cloud save storage hook unavailable', error);
+      return;
+    }
+  }
+  cloudStorageHooksInstalled = true;
+}
+
+function installCloudLifecycleHooks() {
+  if (cloudLifecycleHooksInstalled || typeof window === 'undefined') return;
+  try {
+    window.addEventListener('pagehide', () => void flushYandexCloudSave(true));
+    if (typeof document !== 'undefined')
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') void flushYandexCloudSave(true);
+      });
+    cloudLifecycleHooksInstalled = true;
+  } catch {}
+}
+
+function scheduleCloudSave() {
+  if (!cloudSaveEnabled || !cloudPlayer) return;
+  cloudSaveDirty = true;
+  const storage = localStorageRef();
+  let previous = 0;
+  try {
+    previous = Number(storage?.getItem(CLOUD_LOCAL_UPDATED_KEY)) || 0;
+  } catch {}
+  setCloudLocalUpdatedAt(Math.max(Date.now(), previous + 1));
+  clearTimeout(cloudSaveTimer);
+  cloudSaveTimer = setTimeout(() => void flushYandexCloudSave(false), 1200);
+}
+
+async function writeCloudSnapshot(flush) {
+  if (!cloudPlayer?.setData) return false;
+  const storage = localStorageRef();
+  const values = readLocalCloudValues();
+  const remoteTime = Number(storage?.getItem(CLOUD_LOCAL_UPDATED_KEY)) || 0;
+  const snapshot = { version: 1, updatedAt: Math.max(Date.now(), remoteTime), values };
+  if (JSON.stringify(snapshot).length > 180_000) return false;
+  try {
+    await cloudPlayer.setData({ [CLOUD_SAVE_KEY]: snapshot }, Boolean(flush));
+    setCloudLocalUpdatedAt(snapshot.updatedAt);
+    cloudSaveDirty = false;
+    return true;
+  } catch (error) {
+    console.warn('Yandex cloud save failed', error);
+    cloudSaveDirty = true;
+    return false;
+  }
+}
+
+export async function flushYandexCloudSave(flush = true) {
+  clearTimeout(cloudSaveTimer);
+  cloudSaveTimer = null;
+  if (!cloudSaveEnabled || !cloudPlayer) return false;
+  if (!cloudSaveDirty && !flush) return true;
+  cloudSaveWrite = cloudSaveWrite.then(() => writeCloudSnapshot(flush));
+  return cloudSaveWrite;
+}
+
+async function loadCloudIntoLocalStorage(player) {
+  if (typeof player?.getData !== 'function' || typeof player?.setData !== 'function')
+    return { ok: false, reason: 'storage-unavailable' };
+  try {
+    const result = await player.getData([CLOUD_SAVE_KEY]);
+    const remote = validCloudSnapshot(result?.[CLOUD_SAVE_KEY]) ? result[CLOUD_SAVE_KEY] : null;
+    const local = readLocalCloudValues();
+    const storage = localStorageRef();
+    const localTime = Number(storage?.getItem(CLOUD_LOCAL_UPDATED_KEY)) || 0;
+    let values;
+    if (remote && localTime > remote.updatedAt) values = local;
+    else if (remote && localTime > 0) values = remote.values;
+    else if (remote) values = mergeLegacyCloudValues(local, remote.values);
+    else values = local;
+
+    applyCloudValues(values);
+    cloudPlayer = player;
+    cloudSaveEnabled = true;
+    cloudSaveDirty = false;
+    installCloudStorageHooks();
+    installCloudLifecycleHooks();
+
+    if (!remote || localTime > (remote?.updatedAt || 0) || !localTime) {
+      cloudSaveDirty = true;
+      const saved = await writeCloudSnapshot(true);
+      if (!saved) return { ok: false, reason: 'save-failed' };
+    } else setCloudLocalUpdatedAt(remote.updatedAt);
+    return { ok: true, enabled: true, restored: Boolean(remote) };
+  } catch (error) {
+    console.warn('Yandex cloud save restore failed', error);
+    return { ok: false, reason: 'load-failed' };
+  }
+}
+
+export async function prepareYandexCloudSave() {
+  const sdk = await initYandex();
+  if (!sdk?.getPlayer) return { ok: false, enabled: false, reason: 'unavailable' };
+  try {
+    const player = await sdk.getPlayer();
+    if (!player?.isAuthorized?.()) return { ok: true, enabled: false, reason: 'unauthorized' };
+    return await loadCloudIntoLocalStorage(player);
+  } catch (error) {
+    console.warn('Yandex player initialization for cloud saves failed', error);
+    return { ok: false, enabled: false, reason: 'load-failed' };
+  }
+}
+
+export async function enableYandexCloudSave() {
+  const sdk = await initYandex();
+  if (!sdk?.getPlayer) return { ok: false, reason: 'unavailable' };
+  try {
+    let player = await sdk.getPlayer();
+    if (!player?.isAuthorized?.()) {
+      if (!sdk.auth?.openAuthDialog) return { ok: false, reason: 'unauthorized' };
+      await sdk.auth.openAuthDialog();
+      player = await sdk.getPlayer();
+    }
+    if (!player?.isAuthorized?.()) return { ok: false, reason: 'unauthorized' };
+    return await loadCloudIntoLocalStorage(player);
+  } catch (error) {
+    console.warn('Yandex cloud save authorization failed', error);
+    return { ok: false, reason: 'authorization-failed' };
+  }
+}
+
+export function isYandexCloudSaveEnabled() {
+  return cloudSaveEnabled;
 }
 
 export function yandexLoadingReady() {

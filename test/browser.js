@@ -124,7 +124,7 @@ try {
     release = resolve;
   });
   await b.page.route(
-    '**/game.js',
+    '**/bootstrap.js',
     async (route) => {
       await gate;
       await route.continue();

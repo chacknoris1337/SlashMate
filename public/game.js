@@ -40,7 +40,10 @@ import { magicText } from './typography.js';
 import {
   authorizeYandexPlayer,
   buyYandexProduct,
+  enableYandexCloudSave,
+  flushYandexCloudSave,
   getYandexEloLeaderboard,
+  isYandexCloudSaveEnabled,
   ownsYandexProduct,
   setYandexGameplay,
   showYandexRewardedVideo,
@@ -1285,6 +1288,16 @@ class Lobby extends Phaser.Scene {
         size: '22px',
         parent: c,
       });
+      makeButton(
+        this,
+        W - 155,
+        236,
+        230,
+        50,
+        isYandexCloudSaveEnabled() ? 'Облако: включено' : 'Облачные сохранения',
+        () => this.openCloudSave(),
+        { fill: 0x303d5b, hover: 0x435b82, stroke: 0x8fd3ff, size: '18px', parent: c },
+      );
     }
     const cols = 12,
       rows = 5,
@@ -1518,6 +1531,68 @@ class Lobby extends Phaser.Scene {
     const close = makeButton(this, W / 2 + 300, 644, 170, 48, 'Закрыть', () => this.closeModal(), { size: '20px' });
     reg(close.box, 104); reg(close.txt, 105);
     void loadRows();
+  }
+  openCloudSave() {
+    if (this.modal) return;
+    const L = [];
+    this.modal = L;
+    const reg = (o, depth = 100) => {
+      o.setDepth(depth);
+      L.push(o);
+      return o;
+    };
+    reg(this.add.rectangle(W / 2, H / 2, 8000, 6000, 0x05070c, 0.88).setInteractive(), 100);
+    reg(this.add.rectangle(W / 2, H / 2, 720, 390, 0x1b2232).setStrokeStyle(5, 0x83a5d3), 101);
+    reg(this.add.rectangle(W / 2, H / 2, 704, 374).setStrokeStyle(1, 0x4d5260), 102);
+    reg(magicText(this, W / 2, H / 2 - 125, 'Облачное сохранение', { fontSize: '34px' }).setOrigin(0.5), 103);
+    const status = reg(
+      this.add.text(
+        W / 2,
+        H / 2 - 35,
+        isYandexCloudSaveEnabled()
+          ? 'Облако подключено к аккаунту Яндекса. Прогресс синхронизируется автоматически.'
+          : 'Войдите в аккаунт Яндекса, чтобы переносить прогресс между устройствами. Без входа сохранение останется на этом устройстве.',
+        { fontSize: '22px', color: '#d5dbe6', align: 'center', wordWrap: { width: 620 }, lineSpacing: 8 },
+      ).setOrigin(0.5),
+      103,
+    );
+    const action = async () => {
+      if (isYandexCloudSaveEnabled()) {
+        status.setText('Сохраняем прогресс в облако…').setColor('#a1d7ff');
+        const ok = await flushYandexCloudSave(true);
+        if (this.modal !== L) return;
+        status
+          .setText(ok ? 'Прогресс сохранён в аккаунте Яндекса.' : 'Не удалось сохранить. Проверьте соединение и попробуйте ещё раз.')
+          .setColor(ok ? '#7be39a' : '#ffaca8');
+        return;
+      }
+      status.setText('Открываем вход в Яндекс…').setColor('#a1d7ff');
+      const result = await enableYandexCloudSave();
+      if (this.modal !== L) return;
+      if (!result.ok) {
+        status
+          .setText(result.reason === 'unauthorized'
+            ? 'Вход не выполнен. Можно продолжить играть с локальным сохранением.'
+            : 'Не удалось подключить облако. Проверьте интернет и попробуйте ещё раз.')
+          .setColor('#ffaca8');
+        return;
+      }
+      status.setText('Готово! Загружаем ваш синхронизированный прогресс…').setColor('#7be39a');
+      this.time.delayedCall(700, () => window.location.reload());
+    };
+    const save = makeButton(
+      this,
+      W / 2 - 145,
+      H / 2 + 108,
+      360,
+      54,
+      isYandexCloudSaveEnabled() ? 'Сохранить сейчас' : 'Войти и включить облако',
+      action,
+      { size: '21px', fill: 0x34436b, stroke: 0x83a5d3 },
+    );
+    reg(save.box, 104); reg(save.txt, 105);
+    const close = makeButton(this, W / 2 + 235, H / 2 + 108, 170, 54, 'Закрыть', () => this.closeModal(), { size: '21px' });
+    reg(close.box, 104); reg(close.txt, 105);
   }
   openChallengers() {
     if (this.modal) return;

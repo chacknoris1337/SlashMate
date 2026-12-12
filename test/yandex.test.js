@@ -3,9 +3,12 @@ import { test } from 'node:test';
 import {
   authorizeYandexPlayer,
   buyYandexProduct,
+  flushYandexCloudSave,
   getYandexEloLeaderboard,
   initYandex,
+  isYandexCloudSaveEnabled,
   ownsYandexProduct,
+  prepareYandexCloudSave,
   setYandexGameplay,
   showYandexRewardedVideo,
   submitYandexElo,
@@ -20,9 +23,18 @@ test('Yandex Games initializes once and receives loading/gameplay lifecycle call
   let purchaseList = [{ productID: 'season-pass' }];
   let playerAuthorized = false;
   let leaderboardScore = null;
+  let cloudData = {};
+  const cloudWrites = [];
   const submittedScores = [];
   const sdk = {
-    getPlayer: async () => ({ isAuthorized: () => playerAuthorized }),
+    getPlayer: async () => ({
+      isAuthorized: () => playerAuthorized,
+      getData: async (keys) => Object.fromEntries(keys.filter((key) => Object.hasOwn(cloudData, key)).map((key) => [key, cloudData[key]])),
+      setData: async (data, flush) => {
+        cloudWrites.push({ data, flush });
+        cloudData = { ...cloudData, ...data };
+      },
+    }),
     auth: {
       openAuthDialog: async () => {
         playerAuthorized = true;
@@ -110,6 +122,43 @@ test('Yandex Games initializes once and receives loading/gameplay lifecycle call
     assert.deepEqual(await submitYandexElo(650), { ok: true, score: 650, improved: true });
     assert.deepEqual(await submitYandexElo(600), { ok: true, score: 650, improved: false });
     assert.deepEqual(submittedScores, [[YANDEX_ELO_LEADERBOARD, 650]]);
+
+    const localValues = new Map([
+      ['cr_elo_v25', '500'],
+      ['cr_tokens_v28', '20'],
+      ['cr_owned_v28', '["knight"]'],
+      ['cr_season_pass_v1', JSON.stringify({ xp: 50, premium: false, claims: [], adClaimAt: 0 })],
+    ]);
+    globalThis.window.localStorage = {
+      getItem: (key) => localValues.has(key) ? localValues.get(key) : null,
+      setItem: (key, value) => localValues.set(String(key), String(value)),
+      removeItem: (key) => localValues.delete(String(key)),
+    };
+    globalThis.window.addEventListener = () => {};
+    cloudData = {
+      slashmate_cloud_save_v1: {
+        version: 1,
+        updatedAt: 100,
+        values: {
+          cr_elo_v25: '650',
+          cr_tokens_v28: '12',
+          cr_owned_v28: '["pawn"]',
+          cr_season_pass_v1: JSON.stringify({ xp: 100, premium: true, claims: ['f1'], adClaimAt: 0 }),
+        },
+      },
+    };
+    assert.deepEqual(await prepareYandexCloudSave(), { ok: true, enabled: true, restored: true });
+    assert.equal(isYandexCloudSaveEnabled(), true);
+    assert.equal(localValues.get('cr_elo_v25'), '650');
+    assert.equal(localValues.get('cr_tokens_v28'), '20');
+    assert.deepEqual(JSON.parse(localValues.get('cr_owned_v28')), ['pawn', 'knight']);
+    assert.deepEqual(JSON.parse(localValues.get('cr_season_pass_v1')), {
+      xp: 100, premium: true, claims: ['f1'], adClaimAt: 0,
+    });
+    localValues.set('cr_tokens_v28', '25');
+    assert.equal(await flushYandexCloudSave(true), true);
+    assert.equal(cloudData.slashmate_cloud_save_v1.values.cr_tokens_v28, '25');
+    assert.equal(cloudWrites.at(-1).flush, true);
   } finally {
     if (original) Object.defineProperty(globalThis, 'window', original);
     else delete globalThis.window;
