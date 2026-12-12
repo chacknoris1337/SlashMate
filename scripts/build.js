@@ -1,4 +1,5 @@
 import { copyFile, cp, mkdir, readdir, rm } from 'node:fs/promises';
+import './build-standalone.js';
 
 // Keep the dist directory itself: a running workerd preview holds it open,
 // including when a test or deployment rebuilds the files in another process.

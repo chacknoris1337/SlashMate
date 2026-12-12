@@ -4,6 +4,7 @@ const errors = {
   expired: 'Матч уже завершён или недоступен.',
   replaced: 'Матч открыт в другой вкладке.',
   unavailable: 'Нет связи с сервером. Проверьте подключение.',
+  standalone: 'Сетевой матч доступен при запуске с сайта. В локальном HTML играйте против ИИ.',
 };
 
 export const denied = {
@@ -64,6 +65,10 @@ export class Online {
   }
 
   connect() {
+    if (location.protocol === 'file:') {
+      this.fail('standalone');
+      return;
+    }
     this.status = this.ticket || this.retry ? 'recovering' : 'connecting';
     const url = new URL('/ws', window.location.href);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';

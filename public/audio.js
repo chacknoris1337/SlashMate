@@ -178,6 +178,9 @@ const SFX = (() => {
   };
   const buf = {};
   function loadSamples() {
+    // A downloaded one-file build uses the synthesized fallback sounds; it never
+    // reaches out to a CDN when opened directly from disk.
+    if (location.protocol === 'file:') return;
     const ids = new Set();
     Object.values(S).forEach((ls) => ls.forEach((L) => L.f.forEach((f) => ids.add(f))));
     ids.forEach((id) => {
