@@ -1,7 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Battle } from '../public/battle.js';
-import { ALL, MODES, TYPES, CELL, cellX, cellY, MAX_MANA } from '../public/rules.js';
+import { ALL, MODES, TYPES, THREAT, CELL, cellX, cellY, MAX_MANA } from '../public/rules.js';
+
+test('combat pressure rises by cost tier and rarity is independent of mana price', () => {
+  const deployableUnits = ALL
+    .filter((type) => !TYPES[type].spell && !TYPES[type].obstacle)
+    .sort((a, b) => TYPES[a].cost - TYPES[b].cost);
+  for (const type of deployableUnits) assert.ok(Number.isFinite(THREAT[type]), `${type} has a combat-pressure rating`);
+  for (let i = 1; i < deployableUnits.length; i++) {
+    const cheaper = deployableUnits[i - 1];
+    const costlier = deployableUnits[i];
+    if (TYPES[costlier].cost > TYPES[cheaper].cost)
+      assert.ok(THREAT[costlier] > THREAT[cheaper], `${costlier} must be rated stronger than cheaper ${cheaper}`);
+  }
+  assert.ok(TYPES.clone.cost < TYPES.queen.cost);
+  assert.ok(TYPES.clone.rarity > TYPES.queen.rarity, 'a rare tactical piece can remain affordable, while an expensive one can be common');
+});
 
 const make = (deck, mode = 'standard', masters = []) =>
   new Battle({ mode, white: { deck, masters }, black: { deck, masters } });
