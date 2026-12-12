@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Online } from '../public/online.js';
 
-test('the standalone file connects to the public authoritative WebSocket', () => {
+test('a downloaded standalone file never silently depends on a hosted multiplayer provider', () => {
   const originals = new Map(
-    ['location', 'window', 'WebSocket'].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]),
+    ['location', 'window', 'WebSocket', 'sessionStorage'].map((key) => [
+      key,
+      Object.getOwnPropertyDescriptor(globalThis, key),
+    ]),
   );
   const opened = [];
   class FakeWebSocket {
@@ -22,10 +25,12 @@ test('the standalone file connects to the public authoritative WebSocket', () =>
     globalThis.location = { protocol: 'file:', href: 'file:///tmp/SlashMate.html' };
     globalThis.window = { location: globalThis.location };
     globalThis.WebSocket = FakeWebSocket;
+    globalThis.sessionStorage = { setItem() {}, removeItem() {} };
     const online = new Online();
     online.search([], [], 'standard');
-    online.disconnect();
-    assert.deepEqual(opened, ['wss://slashmate.chackercooldy.workers.dev/ws']);
+    assert.equal(online.status, 'error');
+    assert.match(online.error, /адреса сервера/);
+    assert.deepEqual(opened, []);
   } finally {
     for (const [key, descriptor] of originals) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor);

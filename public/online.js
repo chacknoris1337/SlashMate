@@ -1,10 +1,10 @@
 const SESSION = 'slashmate.match';
-const STANDALONE_WS = 'wss://slashmate.chackercooldy.workers.dev/ws';
 const errors = {
   deck: 'Проверьте состав колоды.',
   expired: 'Матч уже завершён или недоступен.',
   replaced: 'Матч открыт в другой вкладке.',
   unavailable: 'Нет связи с сервером. Проверьте подключение.',
+  standalone: 'Скачанный HTML работает офлайн. Для сетевой игры откройте SlashMate с адреса сервера.',
 };
 
 export const denied = {
@@ -65,11 +65,13 @@ export class Online {
   }
 
   connect() {
+    if (location.protocol === 'file:') {
+      this.fail('standalone');
+      return;
+    }
     this.status = this.ticket || this.retry ? 'recovering' : 'connecting';
-    // A downloaded one-file edition has no site origin to derive /ws from.
-    // Connect it to the same public authoritative Worker used by the live game.
-    const url = location.protocol === 'file:' ? new URL(STANDALONE_WS) : new URL('/ws', window.location.href);
-    if (location.protocol !== 'file:') url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = new URL('/ws', window.location.href);
+    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     let socket;
     try {
       socket = new WebSocket(url);

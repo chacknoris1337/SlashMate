@@ -4,15 +4,13 @@ import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { TYPES, cellX, cellY } from '../public/rules.js';
-import { runtime } from '../scripts/runtime.js';
+import { createGameServer } from '../server/node.js';
 
 const args = ['--disable-webgl'];
-// Miniflare's local HTTPS is self-signed. Always verify certificates for GAME_URL.
-if (!process.env.GAME_URL) args.push('--ignore-certificate-errors');
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args });
-// Exercise the deployment's HTTPS -> WSS path in the isolated browser test.
-const server = process.env.GAME_URL ? null : runtime({ https: true });
-const url = process.env.GAME_URL || (await server.ready).href;
+const server = process.env.GAME_URL ? null : createGameServer();
+const address = server ? await server.listen(0, '127.0.0.1') : null;
+const url = process.env.GAME_URL || `http://127.0.0.1:${address.port}/`;
 const expectedSocket = new URL('/ws', url);
 expectedSocket.protocol = expectedSocket.protocol === 'https:' ? 'wss:' : 'ws:';
 const errors = [];
@@ -177,5 +175,5 @@ try {
   console.log('OK: online rematch returns to queue, not a bot');
 } finally {
   await browser.close();
-  await server?.dispose();
+  await server?.close();
 }
