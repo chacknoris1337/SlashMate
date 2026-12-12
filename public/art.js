@@ -205,6 +205,266 @@ function drawPiece(x, type, fill, line) {
   // Unknown future pieces get the same clean two-tone pawn silhouette.
   pawn();
 }
+function drawSword(x, f, l) {
+  x.fillStyle = f;
+  x.strokeStyle = l;
+  x.lineWidth = 6;
+  const fs = () => {
+    x.fill();
+    x.stroke();
+  };
+  x.beginPath();
+  x.moveTo(35, 4);
+  x.lineTo(52, 54);
+  x.lineTo(50, 160);
+  x.lineTo(20, 160);
+  x.lineTo(18, 54);
+  x.closePath();
+  fs();
+  x.lineWidth = 3;
+  x.beginPath();
+  x.moveTo(35, 30);
+  x.lineTo(35, 150);
+  x.stroke();
+  x.lineWidth = 6;
+  x.beginPath();
+  x.moveTo(2, 168);
+  x.quadraticCurveTo(35, 150, 68, 168);
+  x.lineTo(68, 178);
+  x.quadraticCurveTo(35, 162, 2, 178);
+  x.closePath();
+  fs();
+  x.beginPath();
+  x.roundRect(27, 178, 16, 36, 5);
+  fs();
+  x.lineWidth = 3;
+  for (let i = 0; i < 3; i++) {
+    x.beginPath();
+    x.moveTo(27, 186 + i * 9);
+    x.lineTo(43, 192 + i * 9);
+    x.stroke();
+  }
+  x.lineWidth = 6;
+  x.beginPath();
+  x.arc(35, 224, 9, 0, Math.PI * 2);
+  fs();
+}
+function drawStick(x, f, l) {
+  x.fillStyle = f;
+  x.strokeStyle = l;
+  x.lineWidth = 6;
+  const fs = () => {
+    x.fill();
+    x.stroke();
+  };
+  x.beginPath();
+  x.roundRect(10, 8, 20, 164, 9);
+  fs();
+  x.lineWidth = 3;
+  [50, 90, 130].forEach((y) => {
+    x.beginPath();
+    x.moveTo(10, y);
+    x.lineTo(30, y + 8);
+    x.stroke();
+  });
+}
+function drawSaber(x, f, l) {
+  x.fillStyle = f;
+  x.strokeStyle = l;
+  x.lineWidth = 6;
+  const fs = () => {
+    x.fill();
+    x.stroke();
+  };
+  x.beginPath();
+  x.moveTo(42, 6);
+  x.quadraticCurveTo(84, 72, 60, 164);
+  x.lineTo(38, 164);
+  x.quadraticCurveTo(54, 80, 42, 6);
+  x.closePath();
+  fs();
+  x.beginPath();
+  x.roundRect(20, 164, 52, 11, 5);
+  fs();
+  x.beginPath();
+  x.roundRect(34, 175, 16, 34, 5);
+  fs();
+  x.beginPath();
+  x.arc(42, 216, 8, 0, Math.PI * 2);
+  fs();
+}
+function drawKatana(x, f, l) {
+  x.fillStyle = f;
+  x.strokeStyle = l;
+  x.lineWidth = 5;
+  const fs = () => {
+    x.fill();
+    x.stroke();
+  };
+  x.beginPath();
+  x.moveTo(34, 4);
+  x.quadraticCurveTo(52, 100, 40, 178);
+  x.lineTo(24, 178);
+  x.quadraticCurveTo(32, 100, 34, 4);
+  x.closePath();
+  fs();
+  x.lineWidth = 2;
+  x.beginPath();
+  x.moveTo(34, 20);
+  x.quadraticCurveTo(42, 100, 32, 172);
+  x.stroke();
+  x.lineWidth = 5;
+  x.beginPath();
+  x.ellipse(32, 182, 20, 7, 0, 0, Math.PI * 2);
+  fs();
+  x.beginPath();
+  x.roundRect(24, 188, 16, 46, 5);
+  fs();
+  x.lineWidth = 2;
+  [196, 206, 216, 226].forEach((py) => {
+    x.beginPath();
+    x.moveTo(24, py);
+    x.lineTo(40, py + 6);
+    x.stroke();
+  });
+  x.lineWidth = 5;
+  x.beginPath();
+  x.arc(32, 240, 7, 0, Math.PI * 2);
+  fs();
+}
+function drawBow(x, f, l) {
+  x.lineCap = 'round';
+  x.strokeStyle = l;
+  x.lineWidth = 11;
+  x.beginPath();
+  x.arc(-50, 100, 100, -1.0, 1.0, false);
+  x.stroke();
+  x.strokeStyle = f;
+  x.lineWidth = 5;
+  x.beginPath();
+  x.arc(-50, 100, 100, -1.0, 1.0, false);
+  x.stroke();
+  x.strokeStyle = l;
+  x.lineWidth = 3;
+  x.beginPath();
+  x.moveTo(3, 15);
+  x.lineTo(3, 185);
+  x.stroke();
+  x.beginPath();
+  x.roundRect(0, 94, 16, 12, 4);
+  x.fillStyle = l;
+  x.fill();
+}
+function drawKnife(x, f, l) {
+  x.fillStyle = f;
+  x.strokeStyle = l;
+  x.lineWidth = 5;
+  const fs = () => {
+    x.fill();
+    x.stroke();
+  };
+  x.beginPath();
+  x.moveTo(20, 4);
+  x.lineTo(33, 32);
+  x.lineTo(31, 78);
+  x.lineTo(9, 78);
+  x.lineTo(7, 32);
+  x.closePath();
+  fs();
+  x.beginPath();
+  x.roundRect(3, 78, 34, 9, 3);
+  fs();
+  x.beginPath();
+  x.roundRect(14, 87, 12, 32, 4);
+  fs();
+  x.beginPath();
+  x.arc(20, 124, 6, 0, Math.PI * 2);
+  fs();
+}
+function drawSpear(x, f, l) {
+  x.fillStyle = f;
+  x.strokeStyle = l;
+  x.lineWidth = 5;
+  const fs = () => {
+    x.fill();
+    x.stroke();
+  };
+  x.beginPath();
+  x.roundRect(18, 22, 190, 12, 5);
+  fs();
+  [60, 110, 160].forEach((px) => {
+    x.beginPath();
+    x.roundRect(px, 19, 9, 18, 2);
+    fs();
+  });
+  x.beginPath();
+  x.roundRect(204, 17, 14, 22, 3);
+  fs();
+  x.beginPath();
+  x.moveTo(216, 28);
+  x.quadraticCurveTo(234, 4, 274, 28);
+  x.quadraticCurveTo(234, 52, 216, 28);
+  x.closePath();
+  fs();
+  x.lineWidth = 2;
+  x.beginPath();
+  x.moveTo(224, 28);
+  x.lineTo(264, 28);
+  x.stroke();
+  x.lineWidth = 5;
+  x.beginPath();
+  x.arc(14, 28, 8, 0, Math.PI * 2);
+  fs();
+}
+function drawRifle(x, f, l) {
+  x.fillStyle = f;
+  x.strokeStyle = l;
+  x.lineWidth = 4;
+  const fs = () => {
+    x.fill();
+    x.stroke();
+  };
+  x.beginPath();
+  x.moveTo(8, 36);
+  x.lineTo(40, 32);
+  x.lineTo(104, 34);
+  x.lineTo(104, 52);
+  x.lineTo(56, 58);
+  x.lineTo(14, 68);
+  x.closePath();
+  fs();
+  x.beginPath();
+  x.roundRect(98, 28, 64, 24, 4);
+  fs();
+  x.beginPath();
+  x.roundRect(160, 33, 112, 10, 3);
+  fs();
+  [190, 224].forEach((px) => {
+    x.beginPath();
+    x.roundRect(px, 29, 8, 18, 2);
+    fs();
+  });
+  x.beginPath();
+  x.roundRect(268, 29, 18, 18, 3);
+  fs();
+  x.beginPath();
+  x.roundRect(160, 43, 74, 10, 4);
+  fs();
+  x.beginPath();
+  x.roundRect(110, 14, 76, 12, 5);
+  fs();
+  x.beginPath();
+  x.arc(114, 20, 5, 0, Math.PI * 2);
+  fs();
+  x.beginPath();
+  x.roundRect(124, 52, 16, 18, 3);
+  fs();
+  x.lineWidth = 3;
+  x.beginPath();
+  x.arc(112, 58, 8, 0, Math.PI);
+  x.stroke();
+}
+
 function drawTurretHead(x, f, l) {
   x.fillStyle = f;
   x.strokeStyle = l;
