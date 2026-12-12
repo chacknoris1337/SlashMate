@@ -1,0 +1,359 @@
+import {
+  TYPES,
+  TOWER,
+  COLS,
+  ROWS,
+  CELL,
+  BX,
+  BY,
+  BW,
+  BH,
+  MANA_INTERVAL,
+  MAX_MANA,
+  cardConfig,
+  cellX,
+  cellY,
+  distance,
+  between,
+  clamp,
+  startHand,
+  drawFrom,
+  pickOf,
+  other,
+} from './rules.js';
+import { Unit } from './unit.js';
+import { Score } from './score.js';
+
+const round = (n) => Math.round(n * 10) / 10;
+const pos = (obj) => ({ id: obj.id, x: round(obj.x), y: round(obj.y), side: obj.side });
+const inZone = (z, u) => Math.abs(u.x - z.x) <= z.half && Math.abs(u.y - z.y) <= z.half;
+
+class Tower {
+  constructor(world, side) {
+    this.world = world;
+    this.id = world.nextId++;
+    this.side = side;
+    this.x = BX + BW / 2;
+    this.y = BY + (side === 'white' ? ROWS - 0.9 : 0.9) * CELL;
+    this.hp = this.max = TOWER.hp;
+    this.dead = false;
+  }
+  hurt(n, crit = false) {
+    if (this.dead) return;
+    this.hp = Math.max(0, this.hp - n);
+    this.world.emit('towerHit', this.x, this.y, { id: this.id, n: round(n), crit, side: this.side });
+    if (this.hp === 0) {
+      this.dead = true;
+      this.world.towers.splice(this.world.towers.indexOf(this), 1);
+      this.world.addUnit(this.x, this.y + CELL * 0.3, this.side, 'king');
+    }
+  }
+}
+
+function player({ deck, masters = [], mana = 0, energy = 1 }) {
+  return {
+    deck: deck.slice(),
+    masters: new Set(masters),
+    hand: startHand(deck),
+    rev: 0,
+    mana,
+    energy,
+    progress: 0,
+    score: new Score(),
+  };
+}
+
+// The same model runs locally for solo games and exclusively on the worker in PvP.
+// The network boundary is play() -> step() -> frame(); no renderer objects cross it.
+export class Battle {
+  constructor({ mode, white, black }) {
+    this.mode = mode;
+    this.players = { white: player(white), black: player(black) };
+    this.manaInterval = mode === 'blitz' ? MANA_INTERVAL / 2 : MANA_INTERVAL;
+    this.timeScale = mode === 'blitz' ? 1.5 : 1;
+    this.now = 0;
+    this.nextId = 1;
+    this.units = [];
+    this.bullets = [];
+    this.zones = [];
+    this.towers = [new Tower(this, 'white'), new Tower(this, 'black')];
+    this.events = [];
+    this.tasks = [];
+    this.winner = null;
+    this.killer = null;
+    if (mode === 'duck') {
+      this.duck = this.addUnit(BX + BW / 2, BY + BH / 2 + CELL * 0.2, 'neutral', 'duck');
+      this.duckCd = 7500;
+    }
+  }
+  delay(ms, fn) {
+    this.tasks.push({ at: this.now + ms, fn });
+  }
+  emit(kind, x, y, data = {}) {
+    this.events.push({ kind, x: round(x), y: round(y), ...data });
+  }
+  config(type, side) {
+    return cardConfig(type, this.players[side]?.masters.has(type));
+  }
+  busy(c, r) {
+    const x = cellX(c),
+      y = cellY(r);
+    return this.units.some((u) =>
+      u.cfg.obstacle
+        ? Math.abs(x - u.x) < u.cfg.halfW + CELL * 0.05 && Math.abs(y - u.y) < u.cfg.halfH + CELL * 0.1
+        : Math.abs(u.x - x) < CELL * 0.45 && Math.abs(u.y - y) < CELL * 0.45,
+    );
+  }
+  blocked(c, r, type) {
+    if (TYPES[type].squad || TYPES[type].spell) return false;
+    if (type === 'wall') {
+      const left = Math.min(c, COLS - 2);
+      return this.busy(left, r) || this.busy(left + 1, r);
+    }
+    return this.busy(c, r);
+  }
+
+  // Only the connection owner supplies `side`. Never accept stats/energy/targets from a client.
+  play(side, { rev, slot, card, c, r }) {
+    const p = this.players[side];
+    if (this.winner || !p) return 'inactive';
+    if (!Number.isInteger(slot) || slot < 0 || slot >= p.hand.length || rev !== p.rev || card !== p.hand[slot])
+      return 'hand';
+    if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || c >= COLS || r < 0 || r >= ROWS) return 'bounds';
+    const cfg = this.config(card, side);
+    if (!cfg.spell && !cfg.squad && (side === 'white' ? r < ROWS / 2 : r >= ROWS / 2)) return 'half';
+    if (p.mana < cfg.cost) return 'mana';
+    if (this.blocked(c, r, card)) return 'busy';
+    p.score.play(this, side, card, c, r, p.mana, cfg);
+    p.mana -= cfg.cost;
+    p.hand[slot] = drawFrom(
+      p.deck,
+      p.hand.filter((_, i) => i !== slot),
+      card,
+    );
+    p.rev++;
+    this.spawn(c, r, side, card);
+    return null;
+  }
+  addUnit(x, y, side, type) {
+    const u = new Unit(this, x, y, side, type);
+    this.units.push(u);
+    return u;
+  }
+  spawn(c, r, side, type) {
+    const x = type === 'wall' ? BX + (Math.min(c, COLS - 2) + 1) * CELL : cellX(c),
+      y = cellY(r);
+    const cfg = this.config(type, side);
+    if (cfg.spell) {
+      this.emit('potion', x, y, { type, side });
+      this.delay(520, () => this.zoneBurst(x, y, type, side));
+    } else if (cfg.squad) {
+      for (let i = 0; i < cfg.squad; i++) {
+        const offset = (i - (cfg.squad - 1) / 2) * CELL * 0.7;
+        const u = this.addUnit(clamp(x + offset, BX + CELL * 0.4, BX + BW - CELL * 0.4), y, side, cfg.unit);
+        u.landed = false;
+        u.landTime = this.now + 1150;
+      }
+    } else {
+      this.addUnit(x, y, side, type);
+      if (cfg.twin && Math.random() < cfg.twin) {
+        this.addUnit(clamp(x + CELL * 0.6, BX + CELL * 0.4, BX + BW - CELL * 0.4), y, side, type);
+        this.emit('note', x, y, { text: 'Двойня!' });
+      }
+    }
+  }
+  unitDied(u) {
+    this.units.splice(this.units.indexOf(u), 1);
+    u.effect('die', { side: u.side, type: u.type });
+    if (this.winner || u.cfg.obstacle || u.type === 'sapling') return;
+    const enemy = other(u.side),
+      src = u.lastSrc;
+    if (u.type === 'king') {
+      this.winner = enemy;
+      this.killer = {
+        name: src?.label || TYPES[src?.type]?.name || 'неизвестная сила',
+        type: src?.type,
+        side: src?.side,
+      };
+      return;
+    }
+    this.players[u.side].score.lost++;
+    const score = this.players[enemy].score;
+    score.killed++;
+    if (src?.side === enemy) score.kill(this, enemy, u, src);
+  }
+  visibleTo(side, u) {
+    if (this.mode !== 'fog' || u.side === side) return true;
+    if (side === 'white' ? u.y >= BY + BH / 2 : u.y < BY + BH / 2) return true;
+    const near = (s) => s.side === side && !s.dead && distance(s.x, s.y, u.x, u.y) <= CELL * 3.5;
+    return this.towers.some(near) || this.units.some((s) => s.landed && !s.cfg.obstacle && near(s));
+  }
+  duckUpdate(dt) {
+    if (!this.duck || this.duck.airborne) return;
+    this.duckCd -= dt;
+    if (this.duckCd > 0) return;
+    this.duckCd = between(8000, 11000);
+    const pool = this.units.filter((u) => !u.cfg.obstacle && u.landed && u.type !== 'king');
+    const target =
+      pool.length && Math.random() < 0.55
+        ? pickOf(pool)
+        : {
+            x: between(BX + CELL * 2, BX + BW - CELL * 2),
+            y: between(BY + CELL * 2, BY + BH - CELL * 2),
+          };
+    this.duck.startJump(target.x, target.y, TYPES.duck.stompDmg, null);
+    this.duck.note('КРЯ!');
+  }
+  zoneBurst(x, y, type, side) {
+    const cfg = this.config(type, side);
+    const z = { id: this.nextId++, x, y, side, type, half: CELL * 1.5, t: cfg.dur, burn: cfg.burn };
+    if (type === 'freeze') z.caught = new Set(this.units.filter((u) => u.landed && inZone(z, u)));
+    this.zones.push(z);
+  }
+  updateZones(dt) {
+    for (let i = this.zones.length - 1; i >= 0; i--) {
+      const z = this.zones[i];
+      z.t -= dt;
+      if (z.t <= 0) {
+        this.zones.splice(i, 1);
+        continue;
+      }
+      for (const u of this.units) {
+        if (!u.landed || u.cfg.ai === 'static' || !inZone(z, u)) continue;
+        if (z.type === 'fire') {
+          u.slowT = Math.max(u.slowT, 350);
+          if (u.burnT <= 0) u.burnAcc = 0;
+          u.burnT = 3000;
+          u.burnDmg = z.burn;
+          u.burnSrc = u.side === z.side ? null : { x: z.x, y: z.y, type: 'fire', side: z.side };
+        } else if (z.type === 'freeze') {
+          if (u.side !== z.side && z.caught.has(u)) u.freeze(350);
+        } else if (u.side === z.side && u.cfg.speed > 0) {
+          if (u.jumpBuffT <= 0) u.buffHopT = between(500, 1400);
+          u.jumpBuffT = Math.max(u.jumpBuffT, 3500);
+        }
+      }
+    }
+  }
+  shoot(u, target, dmg, type, dx, dy) {
+    const x = u.x + u.look * CELL * dx,
+      y = u.y + CELL * dy;
+    const { aoe, freeze } = u.cfg;
+    const speed = type === 'cannon' ? 430 : type === 'arrow' ? 820 : 620;
+    this.bullets.push({
+      id: this.nextId++,
+      x,
+      y,
+      target,
+      type,
+      side: u.side,
+      dmg,
+      speed,
+      aoe,
+      freeze,
+      crit: type !== 'arrow' && type !== 'small',
+      src: { x: u.x, y: u.y, side: u.side, type: u.type },
+    });
+    this.emit('shoot', x, y, { id: u.id, type });
+  }
+  blast(b, x, y) {
+    this.emit('blast', x, y, { r: b.aoe });
+    for (const u of [...this.units]) {
+      if (u.side === b.side || !u.landed || u.stealth || u.cfg.obstacle) continue;
+      const d = distance(u.x, u.y, x, y);
+      if (d <= b.aoe) u.hurt(Math.round(b.dmg * (d < CELL * 0.5 ? 1 : 0.7)), b.crit, true, b.src);
+    }
+    const tower = this.towers.find((t) => t.side !== b.side);
+    if (tower && distance(tower.x, tower.y, x, y) <= b.aoe + TOWER.radius * 0.5)
+      tower.hurt(Math.round(b.dmg * 0.6));
+  }
+  updateBullets(dt) {
+    for (let i = this.bullets.length - 1; i >= 0; i--) {
+      const b = this.bullets[i],
+        t = b.target;
+      if (t.dead) {
+        this.bullets.splice(i, 1);
+        continue;
+      }
+      const dx = t.x - b.x,
+        dy = t.y - b.y,
+        d = Math.hypot(dx, dy),
+        step = (b.speed * dt) / 1000;
+      if (d <= step) {
+        if (b.aoe) this.blast(b, t.x, t.y);
+        else {
+          t.hurt(b.dmg, b.crit, true, b.src);
+          if (b.freeze) t.freeze?.(b.freeze);
+        }
+        this.bullets.splice(i, 1);
+      } else {
+        b.x += (dx / d) * step;
+        b.y += (dy / d) * step;
+      }
+    }
+  }
+  step(dt) {
+    if (this.winner) return;
+    this.now += dt;
+    const pending = this.tasks;
+    this.tasks = [];
+    for (const t of pending) {
+      if (t.at > this.now) this.tasks.push(t);
+      else t.fn();
+      if (this.winner) return;
+    }
+    for (const player of Object.values(this.players)) {
+      player.progress += dt * player.energy;
+      while (player.progress >= this.manaInterval) {
+        player.progress -= this.manaInterval;
+        player.mana = Math.min(MAX_MANA, player.mana + 1);
+      }
+    }
+    this.duckUpdate(dt);
+    for (const u of [...this.units]) {
+      u.update(dt);
+      if (this.winner) return;
+    }
+    this.updateZones(dt);
+    this.updateBullets(dt);
+  }
+
+  // Full, idempotent world state: a client may join in the middle of a jump or spell.
+  // Positions are canonical. Only the presentation layer flips the black perspective.
+  frame(side) {
+    const p = this.players[side];
+    const visible = (u) => this.visibleTo(side, u);
+    return {
+      time: Math.round(this.now),
+      rev: p.rev,
+      hand: p.hand.slice(),
+      mana: p.mana,
+      enemyMana: this.players[other(side)].mana,
+      progress: Math.round((p.progress / this.manaInterval) * 1000) / 1000,
+      towers: this.towers.map((t) => ({ ...pos(t), hp: round(t.hp) })),
+      units: this.units.filter(visible).map((u) => ({
+        ...pos(u),
+        type: u.type,
+        hp: round(u.hp),
+        master: u.cfg.master,
+        look: u.look,
+        moving: u.moving || undefined,
+        dash: u.dashing || !!u.pierce || undefined,
+        stealth: u.stealth || undefined,
+        ice: u.frozenT > 0 || undefined,
+        slow: u.slowT > 0 || undefined,
+        jump: u.airborne ? Math.round((1000 * u.jumpT) / u.jumpDur) : undefined,
+        drop: u.landed ? undefined : Math.round(u.landTime - this.now),
+      })),
+      bullets: this.bullets
+        .filter(visible)
+        .map((b) => ({
+          ...pos(b),
+          type: b.type,
+          angle: b.type === 'arrow' ? Math.atan2(b.target.y - b.y, b.target.x - b.x) : undefined,
+        })),
+      zones: this.zones.filter(visible).map((z) => ({ ...pos(z), type: z.type })),
+      events: this.events.filter((e) => (e.kind === 'rating' ? e.side === side : visible(e))),
+    };
+  }
+}

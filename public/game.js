@@ -1,0 +1,3347 @@
+import {
+  W,
+  H,
+  COLS,
+  ROWS,
+  BX,
+  BY,
+  BW,
+  BH,
+  CELL,
+  MAX_MANA,
+  TYPES,
+  MASTER,
+  MODES,
+  GRADES,
+  GRADE_ORDER,
+  ALL,
+  START,
+  DECK_MAX,
+  DECK_MIN,
+  BOX_COST,
+  TOKENS_MIN,
+  TOKENS_MAX,
+  LOSS_TOK_MIN,
+  LOSS_TOK_MAX,
+  ELO_START,
+  pickOf,
+  cardConfig,
+  payout,
+} from './rules.js';
+import { SFX, SETTINGS, saveSettings, shoutBrilliant } from './audio.js';
+import { Battle } from './battle.js';
+import { BattleView } from './view.js';
+import { SoloEffects, CHALLENGERS } from './solo.js';
+import { modeScene, drawCrate, prepareArt } from './art.js';
+import { makeButton } from './buttons.js';
+import { Online, denied } from './online.js';
+import { searchPanel, matchPanel } from './online-ui.js';
+
+const softSeen = {};
+function softErr(e) {
+  const k = String(e && e.message);
+  if (softSeen[k]) return;
+  softSeen[k] = 1;
+  try {
+    console.error(e);
+    const d = document.getElementById('error');
+    d.style.display = 'block';
+    d.textContent +=
+      'ERROR: ' +
+      k +
+      '\n' +
+      String((e && e.stack) || '')
+        .split('\n')
+        .slice(0, 7)
+        .join('\n') +
+      '\n';
+  } catch (_) {}
+}
+let PAUSED = false;
+const MASTER_KEY = 'cr_mastery_v50',
+  MASTER_NEED = 3;
+let mastery = (() => {
+  try {
+    const d = JSON.parse(localStorage.getItem(MASTER_KEY));
+    if (d && typeof d === 'object') {
+      const dn = Array.isArray(d.done) ? d.done : [];
+      return { dups: d.dups || {}, done: new Set(dn), use: new Set(Array.isArray(d.use) ? d.use : dn) };
+    }
+  } catch (e) {}
+  return { dups: {}, done: new Set(), use: new Set() };
+})();
+function saveMastery() {
+  try {
+    localStorage.setItem(
+      MASTER_KEY,
+      JSON.stringify({ dups: mastery.dups, done: [...mastery.done], use: [...mastery.use] }),
+    );
+  } catch (e) {}
+}
+const masterOwned = (t) => mastery.done.has(t) && !!MASTER[t];
+const isMaster = (t) => masterOwned(t) && mastery.use.has(t);
+const masterPrice = (t) => 2 + (TYPES[t].rarity || 0);
+const cfgFor = (type, side) => cardConfig(type, side === 'white' && isMaster(type));
+const RECIPES = [
+  { res: 'sergeant', a: 'stonegen', b: 'soldier' },
+  { res: 'damka', a: 'checker', b: 'lady' },
+  { res: 'angel', a: 'pawn', b: 'jumppot' },
+  { res: 'jumper', a: 'knight', b: 'jumppot' },
+  { res: 'mage', a: 'bishop', b: 'freeze' },
+  { res: 'samurai', a: 'soldier', b: 'pawn' },
+  { res: 'buffalo', a: 'knight', b: 'camel' },
+  { res: 'amazon', a: 'queen', b: 'knight' },
+  { res: 'dknight', a: 'knight', b: 'knight' },
+];
+const craftCost = (res) => Math.round(2 + 1.2 * TYPES[res].cost);
+function findRecipe(a, b) {
+  return RECIPES.findIndex((r) => (r.a === a && r.b === b) || (r.a === b && r.b === a));
+}
+const MODE_KEY = 'cr_mode_v43';
+let selectedMode = (() => {
+  try {
+    const m = localStorage.getItem(MODE_KEY);
+    if (m && MODES[m]) return m;
+  } catch (e) {}
+  return 'standard';
+})();
+function saveMode() {
+  try {
+    localStorage.setItem(MODE_KEY, selectedMode);
+  } catch (e) {}
+}
+const FACTS = {
+  pawn: 'Шахматная пехота. В настоящих шахматах пешка мечтает стать ферзём, у нас она мечтает хотя бы о рывке.',
+  peasant: 'Крестьянин пришёл с палкой и надеждой. Надежда закончилась первой.',
+  soldier: 'Идёт к крепости и не сворачивает. Говорят, карту ему вообще не показывали.',
+  knight:
+    'Единственная фигура, которой в шахматах разрешено «перепрыгивать». Здесь конь ещё и ходит в обход, как вежливый гость.',
+  camel: 'Бегает без остановки. Спортзал не нужен, расписание уже плотное.',
+  bishop:
+    'В шахматах слон ходит по диагонали. Здесь он ещё и стреляет, поэтому диагонали — не единственное, чего стоит бояться.',
+  rook: 'Ладья — «замок» по-английски. Замок на разгоне — это уже таран.',
+  reserve: 'Десантники прыгают без инструктора. Парашют входит в стоимость, возврата нет.',
+  queen: 'Самая сильная фигура на доске. Без неё партия идёт, но весело — не очень.',
+  lady: 'Ферзь, которого постирали при слишком высокой температуре. Села ровно в 10 раз.',
+  stonegen: 'Щит такой большой, что за ним помещается даже скромность.',
+  wizard: 'Колдун уверен, что это магия. На самом деле очень точная артиллерия.',
+  clone: 'Голова не того цвета? Никто не заметит. Пока не достанет кинжал.',
+  archer: 'Лучник работает на высоте и теряет здоровье при каждом выстреле. Вредная профессия.',
+  wall: 'Стена никого не бьёт, зато умеет бесить. Всегда в тренде среди пешек-пешеходов.',
+  jumper: 'Конь, который прыгает. Остальные кони завидуют, но признаваться не хотят.',
+  checker: 'Шашка зашла в шахматы «на минутку», потому что слышала, что здесь тоже берут по диагонали.',
+  freeze: 'Идеально подходит для жаркого лета и затянувшихся партий.',
+  jumppot: 'Побочный эффект: все фигуры внезапно вспоминают, что у них есть ноги.',
+  damka: 'Шашка, которая дошла до конца доски. В шашках это называется «повышение».',
+  angel: 'Пешка, которой наконец повезло с крыльями. И с нимбом. И с отпуском.',
+  sergeant: 'Щит спереди, копьё сбоку и громкий голос — классическое начальство.',
+  mage: 'Заморозил — и пошёл пить чай. Холодная голова в шахматах главное.',
+  samurai: 'Идёт вперёд, пока не пересечёт середину. Потом вспоминает, что он вообще-то свободный человек.',
+  buffalo: 'Стрелять и бодаться одновременно: многозадачность, которой не хватает многим офисным сотрудникам.',
+  fire: 'Нагревает всех поровну. Справедливо, но не всем приятно.',
+  cannon: 'Тихо ползёт, громко стреляет. Если слышишь выстрел, значит, уже поздно.',
+  tree: 'Дерево без листьев, зато с большой семьёй. Каждая ветка считает себя отдельной личностью.',
+  amazon: 'Крюк в одной руке, сабли в другой, и ни одной свободной ладони на случай рукопожатия.',
+  dknight: 'Конь на коне. Левый уверен, что ведёт правый, правый про это не в курсе.',
+};
+const RECIPE_KEY = 'cr_recipes_v43';
+let knownRecipes = (() => {
+  try {
+    const d = JSON.parse(localStorage.getItem(RECIPE_KEY));
+    if (Array.isArray(d)) return new Set(d);
+  } catch (e) {}
+  return new Set();
+})();
+function saveRecipes() {
+  try {
+    localStorage.setItem(RECIPE_KEY, JSON.stringify([...knownRecipes]));
+  } catch (e) {}
+}
+const SLOGANS = [
+  'Шахматы, но все слегка не в себе',
+  'Здесь даже пешки подают апелляции',
+  'Король не виноват, он просто стоял',
+  'Ходы оценивает судья, которому всё равно',
+  'Ферзь просил передать, что он не опаздывает',
+  'Играй так, будто у коня есть адвокат',
+  'Внимание: фигуры могут обидеться',
+  'Любые совпадения с шахматами случайны',
+];
+const RARITY_NAMES = ['Новичковая', 'Начинающая', 'Средняя', 'Продвинутая', 'Экспертная', 'Гроссмейстерская'];
+const RARITY_COLORS = [0x9aa4b5, 0x7be39a, 0x5aa9ff, 0xb36cff, 0xff9f43, 0xffd166];
+const RARITY_CSS = ['#9aa4b5', '#7be39a', '#5aa9ff', '#b36cff', '#ff9f43', '#ffd166'];
+const RARITY_W = [4, 9, 8, 7, 6, 5];
+function weightedPick(pool) {
+  pool = pool.filter((t) => !TYPES[t].craftOnly);
+  const ws = pool.map((t) => RARITY_W[TYPES[t].rarity || 0] * (t === 'wall' ? 0.4 : 1));
+  let tot = ws.reduce((s, x) => s + x, 0),
+    r = Math.random() * tot;
+  for (let i = 0; i < pool.length; i++) {
+    r -= ws[i];
+    if (r <= 0) return pool[i];
+  }
+  return pool[pool.length - 1];
+}
+const DECK_KEY = 'cr_deck_v22',
+  WINS_KEY = 'cr_wins_v22',
+  ELO_KEY = 'cr_elo_v25';
+function loadWins() {
+  try {
+    return parseInt(localStorage.getItem(WINS_KEY)) || 0;
+  } catch (e) {
+    return 0;
+  }
+}
+function saveWins(n) {
+  try {
+    localStorage.setItem(WINS_KEY, String(n));
+  } catch (e) {}
+}
+function loadElo() {
+  try {
+    const v = parseInt(localStorage.getItem(ELO_KEY));
+    return isNaN(v) ? ELO_START : v;
+  } catch (e) {
+    return ELO_START;
+  }
+}
+function saveElo(n) {
+  try {
+    localStorage.setItem(ELO_KEY, String(n));
+  } catch (e) {}
+}
+let wins = loadWins();
+let elo = loadElo();
+const OWNED_KEY = 'cr_owned_v28',
+  TOK_KEY = 'cr_tokens_v28',
+  CLAIM_KEY = 'cr_eloclaim_v28';
+function loadOwned() {
+  try {
+    const d = JSON.parse(localStorage.getItem(OWNED_KEY));
+    if (Array.isArray(d)) {
+      const f = new Set(d.filter((t) => ALL.includes(t)));
+      START.forEach((t) => f.add(t));
+      return f;
+    }
+  } catch (e) {}
+  return new Set(START);
+}
+let owned = loadOwned();
+function saveOwned() {
+  try {
+    localStorage.setItem(OWNED_KEY, JSON.stringify([...owned]));
+  } catch (e) {}
+}
+function loadTokens() {
+  try {
+    return parseInt(localStorage.getItem(TOK_KEY)) || 0;
+  } catch (e) {
+    return 0;
+  }
+}
+let tokens = loadTokens();
+function saveTokens() {
+  try {
+    localStorage.setItem(TOK_KEY, String(tokens));
+  } catch (e) {}
+}
+let eloClaimed = (() => {
+  try {
+    const v = parseInt(localStorage.getItem(CLAIM_KEY));
+    if (!isNaN(v)) return v;
+  } catch (e) {}
+  return Math.floor(elo / 100);
+})();
+function saveClaimed() {
+  try {
+    localStorage.setItem(CLAIM_KEY, String(eloClaimed));
+  } catch (e) {}
+}
+saveClaimed();
+function grantEloRewards() {
+  const got = [];
+  const ms = Math.floor(elo / 100);
+  while (eloClaimed < ms) {
+    eloClaimed++;
+    const pool = ALL.filter((t) => !owned.has(t) && !TYPES[t].craftOnly);
+    if (pool.length) {
+      const t = weightedPick(pool);
+      owned.add(t);
+      got.push(t);
+    } else {
+      tokens += 5;
+      got.push('tokens');
+    }
+  }
+  saveOwned();
+  saveClaimed();
+  saveTokens();
+  return got;
+}
+const AIR_KEY = 'cr_airoster_v42';
+let aiExtras = (() => {
+  try {
+    const d = JSON.parse(localStorage.getItem(AIR_KEY));
+    if (Array.isArray(d)) return d.filter((t) => ALL.includes(t) && !START.includes(t));
+  } catch (e) {}
+  return [];
+})();
+function saveAIRoster() {
+  try {
+    localStorage.setItem(AIR_KEY, JSON.stringify(aiExtras));
+  } catch (e) {}
+}
+function updateAIRoster(playerWon) {
+  if (playerWon) {
+    if (Math.random() < 0.5) {
+      const pool = ALL.filter((t) => !START.includes(t) && !aiExtras.includes(t));
+      if (pool.length) {
+        const t = Phaser.Utils.Array.GetRandom(pool);
+        aiExtras.push(t);
+        saveAIRoster();
+        return { added: t };
+      }
+    }
+    return null;
+  }
+  if (aiExtras.length) {
+    const t = aiExtras.pop();
+    saveAIRoster();
+    return { removed: t };
+  }
+  return null;
+}
+const isUnlocked = (t) => owned.has(t);
+function loadDeck() {
+  try {
+    const d = JSON.parse(localStorage.getItem(DECK_KEY));
+    if (Array.isArray(d)) {
+      const f = ALL.filter((t) => d.includes(t) && isUnlocked(t)).slice(0, DECK_MAX);
+      if (f.length >= DECK_MIN) return f;
+    }
+  } catch (e) {}
+  return ['pawn', 'knight', 'bishop', 'rook'];
+}
+function saveDeck(d) {
+  try {
+    localStorage.setItem(DECK_KEY, JSON.stringify(d));
+  } catch (e) {}
+}
+let playerDeck = loadDeck();
+const CHEAT_KEY = 'cr_cheat_bak';
+let cheatOn = (() => {
+  try {
+    return !!localStorage.getItem(CHEAT_KEY);
+  } catch (e) {
+    return false;
+  }
+})();
+function toggleCheat() {
+  try {
+    if (!cheatOn) {
+      localStorage.setItem(
+        CHEAT_KEY,
+        JSON.stringify({
+          owned: [...owned],
+          dups: mastery.dups,
+          done: [...mastery.done],
+          use: [...mastery.use],
+          rec: [...knownRecipes],
+        }),
+      );
+      ALL.forEach((t) => owned.add(t));
+      saveOwned();
+      Object.keys(MASTER).forEach((t) => {
+        mastery.done.add(t);
+        mastery.use.add(t);
+      });
+      saveMastery();
+      RECIPES.forEach((r, i) => knownRecipes.add(i));
+      saveRecipes();
+      cheatOn = true;
+      return true;
+    }
+    const bak = JSON.parse(localStorage.getItem(CHEAT_KEY) || '{}');
+    owned = new Set(bak.owned || START);
+    saveOwned();
+    mastery.dups = bak.dups || {};
+    mastery.done = new Set(bak.done || []);
+    mastery.use = new Set(bak.use || []);
+    saveMastery();
+    knownRecipes = new Set(bak.rec || []);
+    saveRecipes();
+    playerDeck = ALL.filter((t) => playerDeck.includes(t) && owned.has(t));
+    if (playerDeck.length < DECK_MIN) playerDeck = ALL.filter((t) => START.includes(t)).slice(0, DECK_MAX);
+    saveDeck(playerDeck);
+    localStorage.removeItem(CHEAT_KEY);
+    cheatOn = false;
+    return false;
+  } catch (e) {
+    softErr(e);
+    return cheatOn;
+  }
+}
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey && e.shiftKey && e.altKey && e.code === 'KeyK')) return;
+  e.preventDefault();
+  if (game.scene.getScenes(true).some((s) => s.net)) return;
+  const on = toggleCheat();
+  try {
+    const s = game.scene.getScenes(true)[0];
+    if (!s) return;
+    if (s.modal && s.closeModal) s.closeModal();
+    if (s.show && s.tab) s.show(s.tab);
+    const t = s.add
+      .text(
+        W / 2,
+        H - 46,
+        on ? '★ Секретный режим включён: всё открыто' : 'Секретный режим выключен: всё как было',
+        {
+          fontFamily: 'Georgia, serif',
+          fontSize: '26px',
+          color: '#e0a8ff',
+          stroke: '#000',
+          strokeThickness: 5,
+          backgroundColor: '#000000aa',
+          padding: { x: 14, y: 8 },
+        },
+      )
+      .setOrigin(0.5)
+      .setDepth(500);
+    s.tweens.add({ targets: t, alpha: 0, delay: 2000, duration: 600, onComplete: () => t.destroy() });
+    SFX.play(on ? 'reveal' : 'click');
+  } catch (err) {
+    softErr(err);
+  }
+});
+const spriteOf = (t) => TYPES[t].sprite || t;
+function buildAIDeck(noExtras) {
+  const pool = START.concat(noExtras ? [] : aiExtras);
+  const deck = [];
+  while (deck.length < 6 && pool.length) {
+    let tot = 0;
+    const ws = pool.map((t) => {
+      const w = START.includes(t) ? 10 : 4;
+      tot += w;
+      return w;
+    });
+    let r = Math.random() * tot,
+      i = 0;
+    for (; i < pool.length; i++) {
+      r -= ws[i];
+      if (r <= 0) break;
+    }
+    i = Math.min(i, pool.length - 1);
+    deck.push(pool[i]);
+    pool.splice(i, 1);
+  }
+  return deck;
+}
+function fitIcon(img, box) {
+  const w = img.frame.width,
+    h = img.frame.height,
+    sc = box / Math.max(w, h);
+  img.setDisplaySize(w * sc, h * sc);
+}
+function addMute(s, x, y) {
+  const b = makeButton(s, x, y, 150, 40, SFX.isMuted() ? 'Звук: выкл' : 'Звук: вкл', () => {}, {
+    size: '18px',
+    fill: 0x2a3144,
+    stroke: 0x59637a,
+  });
+  b.box.removeAllListeners('pointerdown');
+  b.box.on('pointerdown', () => {
+    SFX.setMuted(!SFX.isMuted());
+    b.txt.setText(SFX.isMuted() ? 'Звук: выкл' : 'Звук: вкл');
+    SFX.play('click');
+  });
+  b.box.setDepth(80);
+  b.txt.setDepth(81);
+  return b;
+}
+function addSettings(s, x, y) {
+  const b = makeButton(s, x, y, 150, 40, 'Настройки', () => openSettings(s), {
+    size: '18px',
+    fill: 0x2a3144,
+    stroke: 0x59637a,
+  });
+  b.box.setDepth(80);
+  b.txt.setDepth(81);
+  return b;
+}
+function openSettings(s) {
+  if (s._settingsOpen) return;
+  s._settingsOpen = true;
+  PAUSED = true;
+  const L = [];
+  const reg = (o, d) => {
+    o.setDepth(d);
+    L.push(o);
+    return o;
+  };
+  reg(s.add.rectangle(W / 2, H / 2, 8000, 6000, 0x000000, 0.75).setInteractive(), 200);
+  reg(s.add.rectangle(W / 2, H / 2, 680, 560, 0x1b2232).setStrokeStyle(4, 0x8fd3ff), 201);
+  reg(
+    s.add
+      .text(W / 2, H / 2 - 235, 'Настройки', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '40px',
+        color: '#f0d9b5',
+        stroke: '#241a10',
+        strokeThickness: 7,
+      })
+      .setOrigin(0.5),
+    202,
+  );
+  const btn = (x, y, w, h, label, cb, o) => {
+    const b = makeButton(s, x, y, w, h, label, cb, o);
+    reg(b.box, 203);
+    reg(b.txt, 204);
+    return b;
+  };
+  const lab = (y, t) =>
+    reg(s.add.text(W / 2 - 300, y, t, { fontSize: '22px', color: '#e8ecf3' }).setOrigin(0, 0.5), 202);
+  let y = H / 2 - 160;
+  lab(y, 'Звук');
+  const bs = btn(
+    W / 2 + 190,
+    y,
+    170,
+    44,
+    SFX.isMuted() ? 'Выключен' : 'Включён',
+    () => {
+      SFX.setMuted(!SFX.isMuted());
+      bs.txt.setText(SFX.isMuted() ? 'Выключен' : 'Включён');
+    },
+    { size: '20px' },
+  );
+  y += 64;
+  lab(y, 'Громкость');
+  const vt = reg(
+    s.add
+      .text(W / 2 + 190, y, Math.round(SETTINGS.vol * 100) + '%', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '26px',
+        color: '#ffd166',
+      })
+      .setOrigin(0.5),
+    202,
+  );
+  const setVol = (d) => {
+    SETTINGS.vol = Phaser.Math.Clamp(Math.round((SETTINGS.vol + d) * 10) / 10, 0, 1);
+    vt.setText(Math.round(SETTINGS.vol * 100) + '%');
+    SFX.setVol(SETTINGS.vol);
+    saveSettings();
+    SFX.play('click');
+  };
+  btn(W / 2 + 110, y, 48, 44, '-', () => setVol(-0.2), { size: '28px' });
+  btn(W / 2 + 270, y, 48, 44, '+', () => setVol(0.2), { size: '28px' });
+  const tog = (yy, key, label) => {
+    lab(yy, label);
+    const b = btn(
+      W / 2 + 190,
+      yy,
+      170,
+      44,
+      SETTINGS[key] ? 'Вкл' : 'Выкл',
+      () => {
+        SETTINGS[key] = !SETTINGS[key];
+        b.txt.setText(SETTINGS[key] ? 'Вкл' : 'Выкл');
+        saveSettings();
+      },
+      { size: '20px' },
+    );
+  };
+  y += 64;
+  tog(y, 'dmg', 'Цифры урона');
+  y += 64;
+  tog(y, 'shake', 'Тряска экрана');
+  if (s.net) {
+    y += 64;
+    lab(y, 'Сетевой матч продолжается без паузы.');
+  } else {
+    y += 64;
+    lab(y, 'Сброс прогресса');
+    let armed = false;
+    const rb = btn(
+      W / 2 + 190,
+      y,
+      170,
+      44,
+      'Сбросить',
+      () => {
+        if (!armed) {
+          armed = true;
+          rb.txt.setText('Точно?');
+          return;
+        }
+        try {
+          Object.keys(localStorage)
+            .filter((k) => k.indexOf('cr_') === 0)
+            .forEach((k) => localStorage.removeItem(k));
+        } catch (e) {}
+        location.reload();
+      },
+      { size: '20px', fill: 0x7a2f3a, stroke: 0xff8a8a, hover: 0x964050 },
+    );
+  }
+  s.closeSettings = () => {
+    L.forEach((o) => o.destroy());
+    s._settingsOpen = false;
+    s.closeSettings = null;
+    PAUSED = false;
+  };
+  btn(W / 2, H / 2 + 215, 260, 54, 'Закрыть', s.closeSettings, { fill: 0x2f6b45, stroke: 0x7be39a, size: '24px' });
+}
+function canFullscreen() {
+  return !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+}
+function addFs(s, x, y) {
+  if (!canFullscreen()) return null;
+  const b = makeButton(s, x, y, 150, 40, s.scale.isFullscreen ? 'Окно' : 'Во весь экран', () => {}, {
+    size: '18px',
+    fill: 0x2a3144,
+    stroke: 0x59637a,
+  });
+  b.box.removeAllListeners('pointerdown');
+  b.box.on('pointerdown', () => {
+    SFX.play('click');
+    if (s.scale.isFullscreen) {
+      s.scale.stopFullscreen();
+      b.txt.setText('Во весь экран');
+    } else {
+      s.scale.startFullscreen();
+      b.txt.setText('Окно');
+      try {
+        if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+      } catch (e) {}
+    }
+  });
+  b.box.setDepth(80);
+  b.txt.setDepth(81);
+  return b;
+}
+
+const BEATEN_KEY = 'cr_beaten_v38';
+let beaten = (() => {
+  try {
+    const d = JSON.parse(localStorage.getItem(BEATEN_KEY));
+    if (Array.isArray(d)) return new Set(d);
+  } catch (e) {}
+  return new Set();
+})();
+function saveBeaten() {
+  try {
+    localStorage.setItem(BEATEN_KEY, JSON.stringify([...beaten]));
+  } catch (e) {}
+}
+let selectedChallenger = null;
+
+class Boot extends Phaser.Scene {
+  constructor() {
+    super('boot');
+  }
+  create() {
+    prepareArt(this, CHALLENGERS);
+    this.scene.start('lobby');
+  }
+}
+function goScene(s, key, data = {}) {
+  if (s._leaving) return;
+  PAUSED = false;
+  s._leaving = true;
+  const cam = s.cameras.main;
+  cam.fadeOut(260, 10, 13, 24);
+  cam.once('camerafadeoutcomplete', () => s.scene.start(key, data));
+}
+function animBg(s, warm, red) {
+  s.add.rectangle(W / 2, H / 2, 8000, 6000, red ? 0x2a0c10 : warm ? 0x1a1712 : 0x141a28).setDepth(-100);
+  if (red) {
+    const ov = s.add.rectangle(W / 2, H / 2, 8000, 6000, 0xff2020, 0.07).setDepth(-70);
+    s.tweens.add({ targets: ov, alpha: 0.2, duration: 1400, yoyo: true, repeat: -1 });
+  }
+  const ts = s.add
+    .tileSprite(W / 2, H / 2, 4000, 3000, 'chk')
+    .setDepth(-90)
+    .setAlpha(warm ? 0.55 : 0.75);
+  if (red) ts.setTint(0xff7a7a);
+  else if (warm) ts.setTint(0xe0c090);
+  s.bgTile = ts;
+  const variants = ['pieces', 'orbs', 'stars', 'rain', 'aurora', 'embers', 'snow'];
+  const vr = Phaser.Utils.Array.GetRandom(variants);
+  if (vr !== 'pieces') {
+    bgVariant(
+      s,
+      vr,
+      red
+        ? [0xff4a4a, 0xff8a5a, 0xffb08a]
+        : warm
+          ? [0xffc873, 0xe8a25a, 0xfff0c0]
+          : [0x5aa9ff, 0x7be3ff, 0xb36cff],
+    );
+    return;
+  }
+  const keys = ['pawn', 'knight', 'bishop', 'rook', 'queen', 'camel', 'soldier'];
+  const drift = (im) => {
+    const dist = im.y + 220;
+    s.tweens.add({
+      targets: im,
+      y: -220,
+      duration: dist * Phaser.Math.FloatBetween(22, 34),
+      onComplete: () => {
+        im.y = H + 220;
+        drift(im);
+      },
+    });
+  };
+  for (let i = 0; i < 18; i++) {
+    const side = Math.random() < 0.5 ? 'white' : 'black';
+    const im = s.add
+      .image(
+        Phaser.Math.Between(-300, W + 300),
+        Phaser.Math.Between(-100, H + 200),
+        side + '_' + Phaser.Utils.Array.GetRandom(keys),
+      )
+      .setDepth(-80)
+      .setAlpha(Phaser.Math.FloatBetween(0.07, 0.17));
+    const sz = Phaser.Math.Between(60, 130);
+    im.setDisplaySize(sz, sz);
+    im.angle = Phaser.Math.Between(-20, 20);
+    s.tweens.add({
+      targets: im,
+      angle: im.angle + Phaser.Math.Between(18, 34) * (Math.random() < 0.5 ? -1 : 1),
+      duration: Phaser.Math.Between(3000, 6000),
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    s.tweens.add({
+      targets: im,
+      x: im.x + Phaser.Math.Between(-60, 60),
+      duration: Phaser.Math.Between(4000, 8000),
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    drift(im);
+  }
+}
+function bgVariant(s, v, pal) {
+  const pk = () => Phaser.Utils.Array.GetRandom(pal),
+    R = Phaser.Math.Between,
+    F = Phaser.Math.FloatBetween;
+  const loopY = (o, toY, resetY, dur) => {
+    s.tweens.add({
+      targets: o,
+      y: toY,
+      duration: dur,
+      onComplete: () => {
+        o.y = resetY;
+        loopY(o, toY, resetY, F(dur * 0.85, dur * 1.15));
+      },
+    });
+  };
+  const sway = (o, amp, d0, d1) =>
+    s.tweens.add({
+      targets: o,
+      x: o.x + R(-amp, amp),
+      duration: R(d0, d1),
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+  if (v === 'orbs') {
+    for (let i = 0; i < 20; i++) {
+      const r = R(24, 80),
+        o = s.add.circle(R(0, W), R(0, H + 200), r, pk(), F(0.05, 0.13)).setDepth(-80);
+      loopY(o, -140, H + 160, R(14000, 26000));
+      sway(o, 80, 3000, 6000);
+    }
+  } else if (v === 'stars') {
+    for (let i = 0; i < 80; i++) {
+      const o = s.add.circle(R(0, W), R(0, H), F(1, 3), 0xffffff, F(0.2, 0.7)).setDepth(-80);
+      s.tweens.add({
+        targets: o,
+        alpha: F(0.05, 0.2),
+        duration: R(700, 2200),
+        yoyo: true,
+        repeat: -1,
+        delay: R(0, 1500),
+      });
+    }
+    const shoot = () => {
+      const x0 = R(100, W),
+        y0 = R(-40, Math.floor(H * 0.5)),
+        len = R(120, 220);
+      const o = s.add.rectangle(x0, y0, len, 3, pk(), 0.8).setDepth(-79).setAngle(35).setOrigin(1, 0.5);
+      s.tweens.add({
+        targets: o,
+        x: x0 + 360,
+        y: y0 + 260,
+        alpha: 0,
+        duration: R(700, 1100),
+        onComplete: () => o.destroy(),
+      });
+      s.time.delayedCall(R(2200, 5200), shoot);
+    };
+    s.time.delayedCall(1200, shoot);
+  } else if (v === 'rain') {
+    for (let i = 0; i < 42; i++) {
+      const o = s.add.rectangle(R(0, W), R(-100, H), 3, R(30, 90), pk(), F(0.1, 0.25)).setDepth(-80);
+      loopY(o, H + 120, -140, R(1800, 4200));
+    }
+  } else if (v === 'aurora') {
+    for (let i = 0; i < 5; i++) {
+      const o = s.add
+        .ellipse(R(200, W - 200), R(80, H - 80), R(500, 900), R(70, 140), pk(), F(0.05, 0.1))
+        .setDepth(-80);
+      o.angle = R(-12, 12);
+      s.tweens.add({
+        targets: o,
+        y: o.y + R(-120, 120),
+        x: o.x + R(-150, 150),
+        alpha: F(0.03, 0.12),
+        angle: o.angle + R(-8, 8),
+        duration: R(4000, 7000),
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    }
+  } else if (v === 'embers') {
+    for (let i = 0; i < 34; i++) {
+      const o = s.add.circle(R(0, W), R(0, H + 100), R(2, 5), pk(), F(0.25, 0.6)).setDepth(-80);
+      loopY(o, -60, H + 60, R(5000, 11000));
+      sway(o, 60, 900, 2000);
+    }
+  } else {
+    for (let i = 0; i < 46; i++) {
+      const o = s.add.circle(R(0, W), R(-20, H), R(2, 5), 0xffffff, F(0.15, 0.5)).setDepth(-80);
+      loopY(o, H + 30, -30, R(7000, 15000));
+      sway(o, 50, 1500, 3200);
+    }
+  }
+}
+
+function fitCam(s) {
+  const cam = s.cameras.main;
+  cam.fadeIn(350, 10, 13, 24);
+  const apply = () => {
+    const w = s.scale.width,
+      h = s.scale.height;
+    cam.setSize(w, h);
+    cam.setZoom(Math.min(w / W, h / H));
+    cam.centerOn(W / 2, H / 2);
+  };
+  apply();
+  s.scale.on('resize', apply);
+  s.events.once('shutdown', () => s.scale.off('resize', apply));
+}
+class Lobby extends Phaser.Scene {
+  constructor() {
+    super('lobby');
+  }
+  init(d) {
+    this.autoSearch = !!d?.again;
+    this.net = null;
+    this.search = null;
+    this._leaving = false;
+    this._settingsOpen = false;
+    this.modal = null;
+    this._lastTab = null;
+    this.shopMode = 'box';
+    this.craftMsg = '';
+    this.craftSel = [];
+    this.scrollY = 0;
+    this.maxScroll = 0;
+    this.drag = null;
+    this.moved = false;
+    this.view = null;
+    this.maskG = null;
+    this.scrollC = null;
+    this.thumb = null;
+    this.tab = (d && d.tab) || 'play';
+    this.focus = null;
+    this.reveal = null;
+    this.busyBox = false;
+    this.popReveal = false;
+    this.masterMsg = '';
+  }
+
+  update(t, dt) {
+    if (this.bgTile) {
+      this.bgTile.tilePositionX += dt * 0.02;
+      this.bgTile.tilePositionY += dt * 0.012;
+    }
+    if (!this.search || this._leaving) return;
+    this.search.update();
+    if (this.net.info && this.net.status !== 'error') {
+      SFX.play('reveal');
+      goScene(this, 'game', { net: this.net });
+    }
+  }
+  create() {
+    fitCam(this);
+    animBg(this, false);
+    this.content = this.add.container(0, 0);
+    this.buildNav();
+    addMute(this, W - 90, 26);
+    addFs(this, W - 90, 74);
+    addSettings(this, W - 90, canFullscreen() ? 122 : 74);
+    this.input.on('pointerdown', (p) => {
+      if (this.tab !== 'inv' || !this.view || p.worldY < this.view.y || p.worldY > this.view.y + this.view.h)
+        return;
+      this.drag = { y: p.worldY, s: this.scrollY };
+      this.moved = false;
+    });
+    this.input.on('pointermove', (p) => {
+      if (!this.drag || !p.isDown) return;
+      const dy = p.worldY - this.drag.y;
+      if (Math.abs(dy) > 10) this.moved = true;
+      if (this.moved) this.setScroll(this.drag.s - dy);
+    });
+    this.input.on('pointerup', () => {
+      this.drag = null;
+      this.time.delayedCall(40, () => {
+        this.moved = false;
+      });
+    });
+    this.input.on('wheel', (p, go, dx, dy) => {
+      if (this.tab === 'inv' && this.view) this.setScroll(this.scrollY + dy * 0.6);
+    });
+    this.show(this.tab);
+    const session = new Online();
+    if (session.restore()) this.showSearch(session);
+    else if (this.autoSearch) this.findGame();
+  }
+  findGame() {
+    if (this.net || this._leaving) return;
+    const session = new Online();
+    if (cheatOn) {
+      session.status = 'error';
+      session.error = 'Отключите секретный режим для игры в сети.';
+    } else {
+      session.search(playerDeck, playerDeck.filter(isMaster), selectedMode);
+    }
+    this.showSearch(session);
+  }
+  showSearch(session) {
+    selectedChallenger = null;
+    this.net = session;
+    this.search = searchPanel(this, session, selectedMode, () => {
+      if (this._leaving) return;
+      session.cancel();
+      this.search.root.destroy();
+      this.search = null;
+      this.net = null;
+    });
+  }
+  setScroll(v) {
+    this.scrollY = Phaser.Math.Clamp(v, 0, this.maxScroll);
+    if (this.scrollC && this.scrollC.scene) this.scrollC.y = -this.scrollY;
+    this.updateThumb();
+  }
+  updateThumb() {
+    if (!this.thumb || !this.thumb.scene || !this.view) return;
+    const v = this.view,
+      th = Math.max(30, (v.h * v.h) / (v.h + this.maxScroll));
+    this.thumb.setSize(6, th);
+    this.thumb.y = v.y + (this.maxScroll ? ((v.h - th) * this.scrollY) / this.maxScroll : 0);
+  }
+  buildNav() {
+    const y = H - 45;
+    this.add.rectangle(W / 2, H - 90 + 500, 8000, 1000, 0x121722).setDepth(5);
+    this.add.rectangle(W / 2, H - 90, 8000, 4, 0x3b4250).setDepth(5);
+    this.nav = {};
+    const tabs = [
+      ['inv', 'Инвентарь', W / 6],
+      ['play', 'Играть', W / 2],
+      ['shop', 'Мастерская', (W * 5) / 6],
+    ];
+    tabs.forEach(([k, label, x]) => {
+      const bg = this.add
+        .rectangle(x, y, W / 3 - 10, 80, 0x1b2232)
+        .setStrokeStyle(3, 0x2c3550)
+        .setInteractive({ useHandCursor: true })
+        .setDepth(6);
+      let icon;
+      if (k === 'inv') icon = this.add.image(x, y - 14, 'white_knight').setDisplaySize(46, 46);
+      else if (k === 'play')
+        icon = this.add
+          .image(x, y - 14, 'w_sword_white')
+          .setDisplaySize(18, 52)
+          .setAngle(40);
+      else {
+        icon = this.add.graphics();
+        drawCrate(icon, x, y - 14, 0.36);
+      }
+      icon.setDepth(7);
+      const txt = this.add
+        .text(x, y + 24, label, { fontFamily: 'Georgia, serif', fontSize: '24px', color: '#c7ced9' })
+        .setOrigin(0.5)
+        .setDepth(7);
+      bg.on('pointerdown', () => {
+        SFX.play('click');
+        this.focus = null;
+        if (k === 'shop') this.reveal = null;
+        this.show(k);
+      });
+      this.nav[k] = { bg, icon, txt };
+    });
+  }
+  show(tab) {
+    this.tab = tab;
+    if (tab !== 'inv') this.view = null;
+    const changed = this._lastTab !== tab;
+    this._lastTab = tab;
+    try {
+      this.tweens.killTweensOf(this.content.list.slice());
+      this.tweens.killTweensOf(this.content);
+    } catch (e) {}
+    this.crate = null;
+    this.content.removeAll(true);
+    Object.keys(this.nav).forEach((k) => {
+      const n = this.nav[k],
+        on = k === tab;
+      n.bg.setFillStyle(on ? 0x34436b : 0x1b2232);
+      n.bg.setStrokeStyle(3, on ? 0xffd166 : 0x2c3550);
+      n.txt.setColor(on ? '#ffd166' : '#c7ced9');
+      n.icon.setAlpha(on ? 1 : 0.6);
+    });
+    if (tab === 'play') this.buildPlay();
+    else if (tab === 'shop') this.buildShop();
+    else this.buildInv();
+    if (changed) {
+      this.content.setAlpha(0);
+      this.content.y = 22;
+      this.tweens.add({ targets: this.content, alpha: 1, y: 0, duration: 300, ease: 'Quad.easeOut' });
+    } else {
+      this.content.setAlpha(1);
+      this.content.y = 0;
+    }
+  }
+  badge(x, y, cost, r = 17) {
+    const b = this.add.circle(x, y, r, 0x9b3fd0).setStrokeStyle(3, 0xffffff);
+    const t = this.add
+      .text(x, y, String(cost), {
+        fontFamily: 'Georgia, serif',
+        fontSize: Math.round(r * 1.15) + 'px',
+        color: '#ffffff',
+        stroke: '#3a1250',
+        strokeThickness: 3,
+      })
+      .setOrigin(0.5);
+    this.content.add([b, t]);
+  }
+  lock(x, y, s = 1) {
+    const g = this.add.graphics();
+    g.fillStyle(0xd7dce8, 1);
+    g.fillRoundedRect(x - 17 * s, y - 4 * s, 34 * s, 28 * s, 6 * s);
+    g.lineStyle(6 * s, 0xd7dce8, 1);
+    g.beginPath();
+    g.arc(x, y - 4 * s, 11 * s, Math.PI, 0, false);
+    g.strokePath();
+    g.fillStyle(0x1a2133, 1);
+    g.fillCircle(x, y + 10 * s, 4 * s);
+    this.content.add(g);
+  }
+  card(x, y, w, h, type, o = {}) {
+    const c = this.content,
+      unlocked = isUnlocked(type),
+      inDeck = playerDeck.includes(type);
+    const mst = masterOwned(type);
+    const stroke = o.focus ? 0xffd166 : mst ? 0xb44cff : inDeck && !o.plain ? 0x7be39a : 0x59637a;
+    const bg = this.add
+      .rectangle(x, y, w, h, unlocked ? 0x2f3a55 : 0x1b2030)
+      .setStrokeStyle(o.focus ? 6 : mst ? 7 : 4, stroke)
+      .setInteractive({ useHandCursor: true });
+    const isz = Math.min(w * 0.62, h * 0.62);
+    const icon = this.add.image(x, y - h * 0.06, 'white_' + spriteOf(type)).setAlpha(unlocked ? 1 : 0.18);
+    fitIcon(icon, isz);
+    const name = this.add
+      .text(x, y + h / 2 - 16, TYPES[type].name, {
+        fontFamily: 'Georgia, serif',
+        fontSize:
+          Math.max(11, Math.min(Math.round(w * 0.13), Math.floor((w * 1.6) / TYPES[type].name.length))) + 'px',
+        color: unlocked ? '#f4f7fb' : '#6b7385',
+      })
+      .setOrigin(0.5);
+    c.add([bg, icon, name]);
+    if (mst) {
+      c.add(this.add.rectangle(x, y, w + 10, h + 10).setStrokeStyle(2, 0xe0a8ff, 0.65));
+      c.add(
+        this.add
+          .text(x - w / 2 + 6, y + h / 2 - 4, isMaster(type) ? '★' : '☆', {
+            fontSize: Math.max(12, Math.round(w * 0.12)) + 'px',
+            color: '#e0a8ff',
+            stroke: '#2a0f45',
+            strokeThickness: 3,
+          })
+          .setOrigin(0, 1),
+      );
+    }
+    c.add(
+      this.add
+        .rectangle(x, y - h / 2 + 3, w - 6, 6, RARITY_COLORS[TYPES[type].rarity || 0])
+        .setAlpha(unlocked ? 1 : 0.5),
+    );
+    this.badge(x - w / 2 + 18, y - h / 2 + 18, cfgFor(type, 'white').cost, Math.max(12, Math.round(w * 0.1)));
+    if (!unlocked) this.lock(x, y - h * 0.08, w / 170);
+    if (inDeck && !o.plain) {
+      const ok = this.add
+        .text(x + w / 2 - 8, y - h / 2 + 4, '✔', {
+          fontSize: '24px',
+          color: '#7be39a',
+          stroke: '#000',
+          strokeThickness: 3,
+        })
+        .setOrigin(1, 0);
+      c.add(ok);
+    }
+    if (o.plain) bg.disableInteractive();
+    else if (o.list)
+      bg.on('pointerup', (p) => {
+        if (this.moved || !this.view) return;
+        if (p.worldY < this.view.y || p.worldY > this.view.y + this.view.h) return;
+        SFX.play('select');
+        this.openPieceInfo(type);
+      });
+    else
+      bg.on('pointerdown', () => {
+        SFX.play('select');
+        this.openPieceInfo(type);
+      });
+  }
+  buildPlay() {
+    const c = this.content,
+      add = (o) => {
+        c.add(o);
+        return o;
+      };
+    add(
+      this.add
+        .text(W / 2, 48, 'SLASHMATE', {
+          fontFamily: 'Georgia, serif',
+          fontSize: '60px',
+          color: '#f0d9b5',
+          stroke: '#241a10',
+          strokeThickness: 10,
+        })
+        .setOrigin(0.5),
+    );
+    add(
+      this.add
+        .text(W / 2, 94, pickOf(SLOGANS), {
+          fontFamily: 'Georgia, serif',
+          fontSize: '18px',
+          color: '#c9b48a',
+          fontStyle: 'italic',
+        })
+        .setOrigin(0.5),
+    );
+    if (cheatOn)
+      add(
+        this.add
+          .text(W - 24, 16, '★ Всё открыто', {
+            fontFamily: 'Georgia, serif',
+            fontSize: '20px',
+            color: '#e0a8ff',
+            stroke: '#2a0f45',
+            strokeThickness: 4,
+          })
+          .setOrigin(1, 0),
+      );
+    add(
+      this.add.text(24, 18, 'ELO: ' + elo, {
+        fontFamily: 'Georgia, serif',
+        fontSize: '34px',
+        color: '#8fd3ff',
+        stroke: '#000',
+        strokeThickness: 5,
+      }),
+    );
+    add(
+      this.add.text(24, 60, 'Побед: ' + wins, {
+        fontFamily: 'Georgia, serif',
+        fontSize: '24px',
+        color: '#ffd166',
+        stroke: '#000',
+        strokeThickness: 4,
+      }),
+    );
+    add(
+      this.add.text(24, 94, 'Жетоны: ' + tokens, {
+        fontFamily: 'Georgia, serif',
+        fontSize: '24px',
+        color: '#ffe08a',
+        stroke: '#000',
+        strokeThickness: 4,
+      }),
+    );
+    const cols = 12,
+      rows = 5,
+      cs = 52,
+      ox = W / 2 - (cols * cs) / 2,
+      oy = 118;
+    for (let r = 0; r < rows; r++)
+      for (let q = 0; q < cols; q++) {
+        add(
+          this.add.rectangle(
+            ox + q * cs + cs / 2,
+            oy + r * cs + cs / 2,
+            cs - 1,
+            cs - 1,
+            (r + q) % 2 === 0 ? 0xead8b7 : 0x8b5e3c,
+          ),
+        );
+      }
+    add(
+      this.add.rectangle(W / 2, oy + (rows * cs) / 2, cols * cs + 10, rows * cs + 10).setStrokeStyle(6, 0x5b4636),
+    );
+    add(this.add.ellipse(W / 2, oy + cs * 1.27 - 2, 70, 18, 0x000000, 0.3));
+    add(this.add.ellipse(W / 2, oy + rows * cs - 8, 70, 18, 0x000000, 0.3));
+    const k1 = add(
+      this.add
+        .image(W / 2, oy + cs * 1.27, 'black_king')
+        .setOrigin(0.5, 1)
+        .setDisplaySize(80, 80),
+    );
+    const k2 = add(
+      this.add
+        .image(W / 2, oy + rows * cs - 6, 'white_king')
+        .setOrigin(0.5, 1)
+        .setDisplaySize(80, 80),
+    );
+    this.tweens.add({
+      targets: [k1, k2],
+      y: '-=6',
+      duration: 900,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    modeScene(this, add, selectedMode, W / 2, oy + (rows * cs) / 2, cs, false);
+    add(
+      this.add
+        .rectangle(W / 2, oy + (rows * cs) / 2, cols * cs + 10, rows * cs + 10, 0x000000, 0.001)
+        .setInteractive({ useHandCursor: true })
+        .on('pointerdown', () => {
+          SFX.play('click');
+          this.openModes();
+        }),
+    );
+    add(
+      this.add
+        .text(
+          W / 2,
+          oy + rows * cs + 30,
+          'Режим: ' + MODES[selectedMode].name + '  (нажмите на поле, чтобы сменить)',
+          { fontSize: '22px', color: MODES[selectedMode].color },
+        )
+        .setOrigin(0.5),
+    );
+    add(
+      this.add
+        .text(W / 2, 448, 'Ваша колода', { fontFamily: 'Georgia, serif', fontSize: '24px', color: '#ffd166' })
+        .setOrigin(0.5),
+    );
+    const n = playerDeck.length,
+      gap = 104;
+    playerDeck.forEach((t, i) => {
+      this.card(W / 2 + (i - (n - 1) / 2) * gap, 521, 92, 104, t, { plain: true });
+    });
+
+    makeButton(
+      this,
+      W / 2 - 362,
+      621,
+      250,
+      64,
+      'Против ИИ',
+      () => {
+        selectedChallenger = null;
+        goScene(this, 'game');
+      },
+      { fill: 0x273d61, stroke: 0x83abdc, size: '26px', parent: c },
+    );
+    makeButton(this, W / 2 + 362, 621, 250, 64, 'Боссы', () => this.openChallengers(), {
+      fill: 0x742929,
+      hover: 0xa13e40,
+      stroke: 0xff7a7a,
+      size: '26px',
+      parent: c,
+    });
+    const find = makeButton(this, W / 2, 621, 410, 74, 'Найти игру', () => this.findGame(), {
+      fill: 0xf2b01e,
+      hover: 0xffc84a,
+      stroke: 0xffdc82,
+      size: '38px',
+      color: '#271909',
+      parent: c,
+    });
+    find.txt.x += 24;
+    find.txt.setFontStyle('bold');
+    const g = add(this.add.graphics());
+    g.lineStyle(2.8, 0x382511, 1);
+    const gx = find.txt.x - find.txt.width / 2 - 34;
+    g.strokeCircle(gx, 621, 18);
+    g.strokeEllipse(gx, 621, 17, 36);
+    g.lineBetween(gx - 18, 621, gx + 18, 621);
+    g.lineBetween(gx - 15, 612, gx + 15, 612);
+    g.lineBetween(gx - 15, 630, gx + 15, 630);
+  }
+  closeModal() {
+    if (this.modal) {
+      this.modal.forEach((o) => o.destroy());
+      this.modal = null;
+    }
+  }
+  openChallengers() {
+    if (this.modal) return;
+    const L = [];
+    this.modal = L;
+    const reg = (o, d) => {
+      o.setDepth(d);
+      L.push(o);
+      return o;
+    };
+    reg(this.add.rectangle(W / 2, H / 2, 8000, 6000, 0x120508, 0.88).setInteractive(), 100);
+    reg(
+      this.add
+        .text(W / 2, 40, 'Боссы', {
+          fontFamily: 'Georgia, serif',
+          fontSize: '42px',
+          color: '#ff9a9a',
+          stroke: '#000',
+          strokeThickness: 8,
+        })
+        .setOrigin(0.5),
+      101,
+    );
+    reg(
+      this.add
+        .text(W / 2, 84, 'Победа даёт +5 жетонов, поражение не отнимает ELO. Ваш ELO: ' + elo, {
+          fontSize: '21px',
+          color: '#f0cccc',
+        })
+        .setOrigin(0.5),
+      101,
+    );
+    CHALLENGERS.forEach((ch, i) => {
+      const col = i % 2,
+        row = Math.floor(i / 2),
+        x = W / 2 + (col ? 305 : -305),
+        y = 176 + row * 146,
+        ok = elo >= ch.elo || cheatOn;
+      reg(
+        this.add.rectangle(x, y, 590, 136, ok ? 0x3a1418 : 0x1c1416).setStrokeStyle(4, ok ? 0xff6a6a : 0x4a3a3c),
+        101,
+      );
+      const av = reg(this.add.image(x - 228, y - 6, 'av_' + ch.id).setDisplaySize(110, 110), 102);
+      av.setAlpha(ok ? 1 : 0.35);
+      reg(this.add.rectangle(x - 228, y - 6, 114, 114).setStrokeStyle(4, ok ? 0xff6a6a : 0x4a3a3c), 102);
+      reg(
+        this.add
+          .text(x - 158, y - 60, ch.name, {
+            fontFamily: 'Georgia, serif',
+            fontSize: '26px',
+            color: ok ? '#ffffff' : '#8b7f80',
+          })
+          .setOrigin(0, 0.5),
+        102,
+      );
+      reg(
+        this.add
+          .text(x - 158, y - 34, ch.tag + ' · от ' + ch.elo + ' ELO', {
+            fontSize: '18px',
+            color: ok ? '#ffb4b4' : '#7a6a6c',
+          })
+          .setOrigin(0, 0.5),
+        102,
+      );
+      reg(
+        this.add
+          .text(x - 158, y + 14, ch.desc, {
+            fontSize: '18px',
+            color: ok ? '#f0dada' : '#7a6a6c',
+            wordWrap: { width: 310 },
+          })
+          .setOrigin(0, 0.5),
+        102,
+      );
+      if (ok) {
+        const b = makeButton(
+          this,
+          x + 232,
+          y + 8,
+          110,
+          48,
+          'Вызвать',
+          () => {
+            selectedChallenger = ch.id;
+            this.closeModal();
+            goScene(this, 'game');
+          },
+          { fill: 0x8a2a2a, hover: 0xb03a3a, stroke: 0xff6a6a, size: '20px' },
+        );
+        reg(b.box, 103);
+        reg(b.txt, 104);
+      } else
+        reg(this.add.text(x + 232, y + 8, 'Закрыто', { fontSize: '18px', color: '#9a8a8c' }).setOrigin(0.5), 102);
+      if (beaten.has(ch.id))
+        reg(
+          this.add.text(x + 232, y - 50, '✔ Побеждён', { fontSize: '17px', color: '#7be39a' }).setOrigin(0.5),
+          102,
+        );
+    });
+    const cb = makeButton(this, W / 2, 722, 260, 52, 'Закрыть', () => this.closeModal(), { size: '24px' });
+    reg(cb.box, 103);
+    reg(cb.txt, 104);
+  }
+  openModes() {
+    if (this.modal) return;
+    const L = [];
+    this.modal = L;
+    const reg = (o, d) => {
+      o.setDepth(d);
+      L.push(o);
+      return o;
+    };
+    reg(this.add.rectangle(W / 2, H / 2, 8000, 6000, 0x05070c, 0.86).setInteractive(), 100);
+    reg(
+      this.add
+        .text(W / 2, 44, 'Режимы игры', {
+          fontFamily: 'Georgia, serif',
+          fontSize: '42px',
+          color: '#f0d9b5',
+          stroke: '#241a10',
+          strokeThickness: 8,
+        })
+        .setOrigin(0.5),
+      101,
+    );
+    Object.keys(MODES).forEach((k, i) => {
+      const m = MODES[k],
+        x = W / 2 + (i % 2 ? 305 : -305),
+        y = 190 + Math.floor(i / 2) * 200,
+        on = selectedMode === k;
+      const card = reg(
+        this.add
+          .rectangle(x, y, 590, 176, on ? 0x34436b : 0x1b2232)
+          .setStrokeStyle(5, on ? 0xffd166 : 0x3b4666)
+          .setInteractive({ useHandCursor: true }),
+        101,
+      );
+      modeScene(this, (o) => reg(o, 102), k, x - 215, y, 28, true);
+      reg(
+        this.add
+          .text(x - 140, y - 58, m.name, { fontFamily: 'Georgia, serif', fontSize: '28px', color: m.color })
+          .setOrigin(0, 0.5),
+        102,
+      );
+      reg(
+        this.add
+          .text(x - 140, y + 10, m.desc, { fontSize: '20px', color: '#d5dbe6', wordWrap: { width: 400 } })
+          .setOrigin(0, 0.5),
+        102,
+      );
+      if (on)
+        reg(this.add.text(x + 270, y - 70, '✔', { fontSize: '28px', color: '#7be39a' }).setOrigin(1, 0.5), 102);
+      card.on('pointerdown', () => {
+        SFX.play('select');
+        selectedMode = k;
+        saveMode();
+        this.closeModal();
+        this.show('play');
+      });
+    });
+    const cb = makeButton(this, W / 2, 600, 260, 54, 'Закрыть', () => this.closeModal(), { size: '24px' });
+    reg(cb.box, 103);
+    reg(cb.txt, 104);
+  }
+  openPieceInfo(type) {
+    if (this.modal) return;
+    const c = cfgFor(type, 'white'),
+      have = isUnlocked(type),
+      inDeck = playerDeck.includes(type),
+      rar = c.rarity || 0,
+      rc = masterOwned(type) ? 0xb44cff : RARITY_COLORS[rar];
+    const L = [];
+    this.modal = L;
+    const reg = (o, d) => {
+      o.setDepth(d);
+      L.push(o);
+      return o;
+    };
+    const cy0 = H / 2 - 8,
+      lx = W / 2 - 370,
+      rx = W / 2 - 170;
+    reg(this.add.rectangle(W / 2, H / 2, 8000, 6000, 0x05070c, 0.86).setInteractive(), 100);
+    reg(this.add.rectangle(W / 2, cy0, 1080, 700, 0x1b2232).setStrokeStyle(5, rc), 101);
+    reg(this.add.rectangle(lx, cy0 - 6, 300, 430, 0x2f3a55).setStrokeStyle(4, rc), 102);
+    reg(this.add.rectangle(lx, cy0 - 6 - 215 + 9, 292, 12, rc), 103);
+    const im = this.add.image(lx, cy0 - 50, 'white_' + (c.sprite || spriteOf(type)));
+    fitIcon(im, 230);
+    if (!have) im.setAlpha(0.35);
+    reg(im, 103);
+    reg(this.add.circle(lx - 118, cy0 - 186, 22, 0x9b3fd0).setStrokeStyle(3, 0xffffff), 103);
+    reg(
+      this.add
+        .text(lx - 118, cy0 - 186, String(c.cost), {
+          fontFamily: 'Georgia, serif',
+          fontSize: '24px',
+          color: '#ffffff',
+          stroke: '#3a1250',
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5),
+      104,
+    );
+    reg(
+      this.add
+        .text(lx, cy0 + 142, c.name, {
+          fontFamily: 'Georgia, serif',
+          fontSize: Math.min(32, Math.floor(560 / c.name.length)) + 'px',
+          color: '#f4f7fb',
+        })
+        .setOrigin(0.5),
+      103,
+    );
+    reg(
+      this.add
+        .text(lx, cy0 + 178, '◆ ' + RARITY_NAMES[rar] + (have ? '' : '  ·  закрыта'), {
+          fontFamily: 'Georgia, serif',
+          fontSize: '22px',
+          color: RARITY_CSS[rar],
+        })
+        .setOrigin(0.5),
+      103,
+    );
+    if (masterOwned(type))
+      reg(
+        this.add
+          .text(lx, cy0 + 202, isMaster(type) ? '★ МАСТЕРСКАЯ ВЕРСИЯ' : 'Обычная версия', {
+            fontFamily: 'Georgia, serif',
+            fontSize: '20px',
+            color: '#e0a8ff',
+            stroke: '#2a0f45',
+            strokeThickness: 4,
+          })
+          .setOrigin(0.5),
+        103,
+      );
+    else if (have && MASTER[type])
+      reg(
+        this.add
+          .text(
+            lx,
+            cy0 + 202,
+            'Мастерство: повторы ' + Math.min(mastery.dups[type] || 0, MASTER_NEED) + '/' + MASTER_NEED,
+            { fontSize: '17px', color: '#b79ad6' },
+          )
+          .setOrigin(0.5),
+        103,
+      );
+    const u = c.squad ? TYPES[c.unit] : c;
+    const rows = [['Цена', String(c.cost), c.cost / 10, 0x9b3fd0]];
+    if (c.spell) {
+      rows.push(['Длительность', c.dur / 1000 + ' с', c.dur / 8000, 0x5aa9ff]);
+      rows.push(['Область', '3×3 клетки', 0.5, 0x5aa9ff]);
+      if (c.burn) rows.push(['Урон огня', c.burn + ' за 0,5 с', c.burn / 14, 0xe46a6a]);
+    } else {
+      rows.push(['Здоровье', c.hp + (c.squad ? ' ×' + c.squad : ''), Math.min(1, c.hp / 300), 0x59d98a]);
+      if (u.dmg) rows.push(['Урон', String(u.dmg), Math.min(1, u.dmg / 35), 0xe46a6a]);
+      if (u.speed) rows.push(['Скорость', String(u.speed), Math.min(1, u.speed / 115), 0xffd166]);
+      if (u.range) rows.push(['Дальность', String(u.range), Math.min(1, u.range / 300), 0x8fd3ff]);
+      if (u.cd)
+        rows.push(['Перезарядка', (u.cd / 1000).toFixed(1) + ' с', Math.min(1, 0.9 / (u.cd / 1000)), 0xb36cff]);
+    }
+    rows.forEach((r, i) => {
+      const y = cy0 - 300 + i * 32;
+      reg(this.add.text(rx, y, r[0], { fontSize: '20px', color: '#e8ecf3' }).setOrigin(0, 0.5), 103);
+      reg(
+        this.add
+          .rectangle(rx + 190, y, 230, 14, 0x0f131c)
+          .setOrigin(0, 0.5)
+          .setStrokeStyle(2, 0x3b4666),
+        103,
+      );
+      reg(this.add.rectangle(rx + 190, y, Math.max(4, 230 * r[2]), 14, r[3]).setOrigin(0, 0.5), 104);
+      reg(
+        this.add
+          .text(rx + 436, y, r[1], { fontFamily: 'Georgia, serif', fontSize: '20px', color: '#ffd166' })
+          .setOrigin(0, 0.5),
+        103,
+      );
+    });
+    const tr = [];
+    if (c.dashDmg)
+      tr.push(
+        c.dashes > 1
+          ? 'рывков за жизнь: ' + c.dashes
+          : c.towerDash
+            ? 'рывок у вражеской крепости'
+            : 'рывок раз в жизнь',
+      );
+    if (c.master) tr.push('мастерство: ' + MASTER[type].note);
+    if (c.combo) tr.push('комбо: больше целей за секунду, больше урона');
+    if (c.twin) tr.push('шанс двойни ' + Math.round(c.twin * 100) + '%');
+    if (c.smg) tr.push('автомат: очереди пуль');
+    if (c.knock && c.ai === 'rook') tr.push('сильно отбрасывает при ударе');
+    if (c.backstab) tr.push('удар в спину убивает насмерть');
+    if (c.dive) tr.push('пикирует на врагов');
+    if (c.thorns) tr.push('шипы: бьёт в ответ');
+    if (c.circleDmg && c.ai === 'camel') tr.push('круговая атака');
+    if (c.flying) tr.push('летает: бьют только дальним боем');
+    if (c.block) tr.push('щит гасит ' + Math.round(c.block * 100) + '% урона спереди');
+    if (c.stealth) tr.push('невидима для врагов до первой атаки');
+    if (c.aoe) tr.push('урон по области');
+    if (c.freeze) tr.push('замораживает цель');
+    if (c.squad) tr.push('отряд из ' + c.squad + ', ставится в любую точку');
+    if (c.ai === 'archer') tr.push('неподвижна, теряет здоровье при выстрелах');
+    if (c.ai === 'static') tr.push('неподвижна, блокирует путь');
+    if (c.ai === 'checker') tr.push('ходит по диагонали, бьёт прыжком');
+    if (type === 'jumper') tr.push('прыгает через своих и на врагов');
+    if (type === 'camel') tr.push('всегда в движении');
+    if (type === 'knight') tr.push('заходит с флангов');
+    if (c.ai === 'soldier') tr.push('идёт только к крепости');
+    if (c.spell) tr.push('бросается в любую точку карты');
+    if (c.ai === 'samurai') tr.push('до середины идёт только вперёд');
+    if (c.ai === 'buffalo') tr.push('лук и таран с отбрасыванием');
+    if (c.cannon) tr.push('очень медленная, урон по области, теряет здоровье при выстрелах');
+    if (c.decay) tr.push('крошится: теряет здоровье каждую секунду');
+    if (c.ai === 'tree') tr.push('создаёт клонов-саженцев');
+    if (c.ai === 'amazon') tr.push('крюк: притягивает врага или рывок; башню бьёт вдвое слабее');
+    if (c.ai === 'dknight') tr.push('рывок пронзает врагов');
+    if (type === 'fire') tr.push('замедляет и жжёт всех, даже союзников');
+    if (c.craftOnly) tr.push('получить можно только крафтом');
+    let ty = cy0 - 300 + rows.length * 32 + 10;
+    if (tr.length) {
+      const tt = reg(
+        this.add
+          .text(rx, ty, tr.join(' · '), { fontSize: '19px', color: '#9ad7ff', wordWrap: { width: 640 } })
+          .setOrigin(0, 0),
+        103,
+      );
+      ty += tt.height + 12;
+    }
+    const dt = reg(
+      this.add
+        .text(rx, ty, c.desc, { fontSize: '21px', color: '#e3e8f1', lineSpacing: 5, wordWrap: { width: 640 } })
+        .setOrigin(0, 0),
+      103,
+    );
+    ty += dt.height + 14;
+    if (FACTS[type])
+      reg(
+        this.add
+          .text(rx, ty, 'Факт: ' + FACTS[type], {
+            fontSize: '18px',
+            color: '#ffd166',
+            fontStyle: 'italic',
+            wordWrap: { width: 640 },
+          })
+          .setOrigin(0, 0),
+        103,
+      );
+    let label,
+      can = false,
+      fill = 0x2a2f3d,
+      stroke = 0x4a5265;
+    if (!have) label = 'Закрыта';
+    else if (inDeck) {
+      can = playerDeck.length > DECK_MIN;
+      label = can ? 'Убрать из колоды' : 'Минимум ' + DECK_MIN;
+      if (can) {
+        fill = 0x7a2f3a;
+        stroke = 0xff8a8a;
+      }
+    } else {
+      can = playerDeck.length < DECK_MAX;
+      label = can ? 'Экипировать' : 'Колода полна';
+      if (can) {
+        fill = 0x2f6b45;
+        stroke = 0x7be39a;
+      }
+    }
+    const hasM = masterOwned(type);
+    const eb = makeButton(
+      this,
+      hasM ? rx + 100 : rx + 150,
+      cy0 + 312,
+      hasM ? 200 : 300,
+      56,
+      label,
+      () => {
+        if (!can) return;
+        if (inDeck) playerDeck = playerDeck.filter((x) => x !== type);
+        else playerDeck = ALL.filter((x) => playerDeck.includes(x) || x === type);
+        saveDeck(playerDeck);
+        this.closeModal();
+        this.show('inv');
+        this.openPieceInfo(type);
+      },
+      {
+        fill,
+        stroke,
+        hover: can ? (inDeck ? 0x964050 : 0x3c8458) : fill,
+        size: hasM ? '20px' : '24px',
+        color: can ? '#ffffff' : '#8b93a5',
+      },
+    );
+    reg(eb.box, 103);
+    reg(eb.txt, 104);
+    if (hasM) {
+      const on = isMaster(type);
+      const vb = makeButton(
+        this,
+        rx + 322,
+        cy0 + 312,
+        230,
+        56,
+        on ? 'Версия: мастерская' : 'Версия: обычная',
+        () => {
+          if (on) mastery.use.delete(type);
+          else mastery.use.add(type);
+          saveMastery();
+          this.closeModal();
+          this.show(this.tab);
+          this.openPieceInfo(type);
+        },
+        {
+          fill: on ? 0x5a2a86 : 0x2a3144,
+          stroke: on ? 0xe0a8ff : 0x8fd3ff,
+          hover: on ? 0x6f35a3 : 0x3c4a6b,
+          size: '19px',
+        },
+      );
+      reg(vb.box, 103);
+      reg(vb.txt, 104);
+    }
+    const cb = makeButton(
+      this,
+      hasM ? rx + 520 : rx + 470,
+      cy0 + 312,
+      hasM ? 180 : 220,
+      56,
+      'Закрыть',
+      () => this.closeModal(),
+      { size: '24px' },
+    );
+    reg(cb.box, 103);
+    reg(cb.txt, 104);
+  }
+  buildShop() {
+    const c = this.content,
+      add = (o) => {
+        c.add(o);
+        return o;
+      };
+    add(
+      this.add
+        .text(W / 2, 34, 'Мастерская', {
+          fontFamily: 'Georgia, serif',
+          fontSize: '42px',
+          color: '#f0d9b5',
+          stroke: '#241a10',
+          strokeThickness: 8,
+        })
+        .setOrigin(0.5),
+    );
+    add(
+      this.add.text(36, 72, 'Жетоны: ' + tokens, {
+        fontFamily: 'Georgia, serif',
+        fontSize: '30px',
+        color: '#ffe08a',
+        stroke: '#000',
+        strokeThickness: 5,
+      }),
+    );
+    [
+      ['box', 'Ящик', 200],
+      ['craft', 'Крафт', 440],
+      ['book', 'Рецепты', 680],
+      ['master', 'Мастерство', 920],
+    ].forEach(([k, label, bx]) => {
+      const on = this.shopMode === k;
+      makeButton(
+        this,
+        bx,
+        118,
+        220,
+        44,
+        label,
+        () => {
+          this.shopMode = k;
+          this.show('shop');
+        },
+        { fill: on ? 0x34436b : 0x232a3a, stroke: on ? 0xffd166 : 0x4a5265, size: '24px', parent: c },
+      );
+    });
+    if (this.shopMode === 'craft') {
+      this.buildCraft();
+      return;
+    }
+    if (this.shopMode === 'book') {
+      this.buildBook();
+      return;
+    }
+    if (this.shopMode === 'master') {
+      this.buildMaster();
+      return;
+    }
+    const cx = W / 2 - 250,
+      cy = 300;
+    add(this.add.ellipse(cx, cy + 105, 300, 44, 0x000000, 0.3));
+    this.crate = this.add.container(cx, cy);
+    const g = this.add.graphics();
+    drawCrate(g, 0, 0, 2.2);
+    this.crate.add(g);
+    add(this.crate);
+    this.tweens.add({
+      targets: this.crate,
+      y: cy - 8,
+      duration: 1100,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    add(
+      this.add
+        .text(cx, cy + 142, 'Ящик фигур', { fontFamily: 'Georgia, serif', fontSize: '26px', color: '#f4f7fb' })
+        .setOrigin(0.5),
+    );
+    const can = tokens >= BOX_COST && !this.busyBox;
+    makeButton(
+      this,
+      cx,
+      cy + 206,
+      380,
+      70,
+      can ? 'Открыть за ' + BOX_COST + ' жетонов' : 'Нужно ' + BOX_COST + ' жетонов',
+      () => this.openBox(),
+      {
+        fill: can ? 0xf2b01e : 0x2a2f3d,
+        hover: can ? 0xffc84a : 0x2a2f3d,
+        stroke: can ? 0x7a4a00 : 0x4a5265,
+        size: '26px',
+        color: can ? '#ffffff' : '#8b93a5',
+        tstroke: '#6b3d00',
+        ts: can ? 5 : 0,
+        parent: c,
+      },
+    );
+    const rx = W / 2 + 260,
+      ry = cy + 10;
+    if (this.reveal) {
+      const rv = this.reveal;
+      const rvTxt = rv.isNew
+        ? 'НОВАЯ ФИГУРА!'
+        : rv.master
+          ? 'МАСТЕРСТВО!'
+          : rv.maxed
+            ? 'Уже мастер: +1 жетон'
+            : MASTER[rv.type]
+              ? 'Повтор ' + rv.dup + '/' + MASTER_NEED
+              : 'Уже есть (повтор)';
+      add(
+        this.add
+          .text(rx, ry - 190, rvTxt, {
+            fontFamily: 'Georgia, serif',
+            fontSize: '30px',
+            color: rv.isNew ? '#7be39a' : rv.master ? '#e0a8ff' : '#c7ced9',
+            stroke: '#000',
+            strokeThickness: 5,
+          })
+          .setOrigin(0.5),
+      );
+      const rc = this.add.container(rx, ry);
+      const prev = this.content;
+      this.content = rc;
+      this.card(0, 0, 220, 260, this.reveal.type, { plain: true });
+      this.content = prev;
+      add(rc);
+      add(
+        this.add
+          .text(rx, ry + 152, RARITY_NAMES[TYPES[this.reveal.type].rarity || 0], {
+            fontFamily: 'Georgia, serif',
+            fontSize: '26px',
+            color: RARITY_CSS[TYPES[this.reveal.type].rarity || 0],
+            stroke: '#000',
+            strokeThickness: 5,
+          })
+          .setOrigin(0.5),
+      );
+      if (this.popReveal) {
+        this.popReveal = false;
+        rc.setScale(0.2);
+        rc.setAlpha(0);
+        this.tweens.add({ targets: rc, scale: 1, alpha: 1, duration: 420, ease: 'Back.easeOut' });
+        this.cameras.main.flash(180, 255, 240, 160);
+      }
+    } else {
+      add(this.add.rectangle(rx, ry, 220, 260, 0x1a2133).setStrokeStyle(4, 0x3b4666));
+      add(
+        this.add
+          .text(rx, ry, '?', { fontFamily: 'Georgia, serif', fontSize: '110px', color: '#3b4666' })
+          .setOrigin(0.5),
+      );
+    }
+    add(this.add.rectangle(W / 2, 612, 1180, 104, 0x1b2232).setStrokeStyle(3, 0x3b4666));
+    {
+      const tp = {};
+      ALL.filter((t) => !TYPES[t].craftOnly).forEach((t) => {
+        const r = TYPES[t].rarity || 0,
+          w = RARITY_W[r] * (t === 'wall' ? 0.4 : 1);
+        tp[r] = (tp[r] || 0) + w;
+      });
+      const tot = Object.values(tp).reduce((s, x) => s + x, 0);
+      const ch = Object.keys(tp)
+        .map(Number)
+        .sort((x, y) => x - y)
+        .map((r) => RARITY_NAMES[r] + ' ' + Math.round((tp[r] / tot) * 100) + '%')
+        .join(' · ');
+      add(
+        this.add
+          .text(
+            W / 2,
+            612,
+            'Жетоны: ' +
+              TOKENS_MIN +
+              '–' +
+              TOKENS_MAX +
+              ' за победу, ' +
+              LOSS_TOK_MIN +
+              '–' +
+              LOSS_TOK_MAX +
+              ' за поражение. Новая фигура даётся и за каждые 100 ELO.\nТри повтора одной фигуры дают ей мастерство.\nШансы из ящика: ' +
+              ch,
+            { fontSize: '19px', color: '#d5dbe6', align: 'center', lineSpacing: 4, wordWrap: { width: 1150 } },
+          )
+          .setOrigin(0.5),
+      );
+    }
+  }
+  buildCraft() {
+    const c = this.content,
+      add = (o) => {
+        c.add(o);
+        return o;
+      };
+    if (this.craftMsg)
+      add(
+        this.add
+          .text(W - 36, 74, this.craftMsg, {
+            fontFamily: 'Georgia, serif',
+            fontSize: '20px',
+            color: '#7be39a',
+            stroke: '#000',
+            strokeThickness: 4,
+          })
+          .setOrigin(1, 0.5),
+      );
+    this.craftSel = this.craftSel.filter((t) => owned.has(t)).slice(0, 2);
+    const sel = this.craftSel,
+      idx = sel.length === 2 ? findRecipe(sel[0], sel[1]) : -1;
+    const slot = (x, t) => {
+      add(this.add.rectangle(x, 225, 132, 132, 0x1b2232).setStrokeStyle(4, t ? 0xffd166 : 0x3b4666));
+      if (t) {
+        const im = this.add.image(x, 214, 'white_' + spriteOf(t));
+        fitIcon(im, 84);
+        add(im);
+        add(this.add.text(x, 282, TYPES[t].name, { fontSize: '15px', color: '#e8ecf3' }).setOrigin(0.5));
+      } else add(this.add.text(x, 225, '+', { fontSize: '54px', color: '#3b4666' }).setOrigin(0.5));
+    };
+    slot(W / 2 - 300, sel[0]);
+    slot(W / 2 - 110, sel[1]);
+    add(
+      this.add
+        .text(W / 2 - 205, 225, '+', { fontFamily: 'Georgia, serif', fontSize: '40px', color: '#ffd166' })
+        .setOrigin(0.5),
+    );
+    add(
+      this.add
+        .text(W / 2 + 40, 225, '→', { fontFamily: 'Georgia, serif', fontSize: '44px', color: '#ffd166' })
+        .setOrigin(0.5),
+    );
+    add(
+      this.add.rectangle(W / 2 + 190, 225, 132, 132, 0x1b2232).setStrokeStyle(4, idx >= 0 ? 0xffd166 : 0x3b4666),
+    );
+    let status,
+      statusCol = '#c7ced9',
+      can = false,
+      cost = 0;
+    if (sel.length < 2) status = 'Выберите две фигуры из списка ниже';
+    else if (idx < 0) {
+      status = 'Эти фигуры не соединяются';
+      statusCol = '#ff9a9a';
+      add(this.add.text(W / 2 + 190, 225, '✕', { fontSize: '60px', color: '#ff6a6a' }).setOrigin(0.5));
+    } else {
+      const rec = RECIPES[idx];
+      cost = craftCost(rec.res);
+      if (knownRecipes.has(idx)) {
+        const im = this.add.image(W / 2 + 190, 214, 'white_' + spriteOf(rec.res));
+        fitIcon(im, 84);
+        add(im);
+        add(
+          this.add
+            .text(W / 2 + 190, 282, TYPES[rec.res].name, { fontSize: '15px', color: '#e8ecf3' })
+            .setOrigin(0.5),
+        );
+      } else
+        add(
+          this.add
+            .text(W / 2 + 190, 225, '?', { fontFamily: 'Georgia, serif', fontSize: '80px', color: '#ffd166' })
+            .setOrigin(0.5),
+        );
+      if (owned.has(rec.res)) {
+        status = 'Эта фигура у вас уже есть';
+        statusCol = '#ffb4b4';
+      } else if (tokens < cost) {
+        status = 'Подходящая комбинация! Нужно жетонов: ' + cost;
+        statusCol = '#ffe08a';
+      } else {
+        status = 'Подходящая комбинация! Стоимость: ' + cost + ' жетонов';
+        statusCol = '#7be39a';
+        can = true;
+      }
+    }
+    add(
+      this.add
+        .text(W / 2, 330, status, {
+          fontFamily: 'Georgia, serif',
+          fontSize: '22px',
+          color: statusCol,
+          stroke: '#000',
+          strokeThickness: 3,
+        })
+        .setOrigin(0.5),
+    );
+    makeButton(this, W / 2, 372, 340, 48, can ? 'Скрафтить · ' + cost : 'Скрафтить', () => this.craftNow(), {
+      fill: can ? 0x2f6b45 : 0x2a2f3d,
+      hover: can ? 0x3c8458 : 0x2a2f3d,
+      stroke: can ? 0x7be39a : 0x4a5265,
+      size: '22px',
+      color: can ? '#ffffff' : '#8b93a5',
+      parent: c,
+    });
+    add(
+      this.add.text(
+        36,
+        398,
+        'Выберите две фигуры (можно одну дважды). Одна из них исчезнет, если она не стартовая.',
+        { fontSize: '19px', color: '#b3bccb' },
+      ),
+    );
+    const list = ALL.filter((t) => owned.has(t));
+    list.forEach((t, i) => {
+      const col = i % 11,
+        row = Math.floor(i / 11),
+        x = W / 2 + (col - 5) * 106,
+        y = 462 + row * 80,
+        on = sel.includes(t);
+      const bg = this.add
+        .rectangle(x, y, 100, 74, on ? 0x4a5a78 : 0x2f3a55)
+        .setStrokeStyle(on ? 4 : 2, on ? 0xffd166 : 0x59637a)
+        .setInteractive({ useHandCursor: true });
+      add(bg);
+      const im = this.add.image(x, y - 8, 'white_' + spriteOf(t));
+      fitIcon(im, 40);
+      add(im);
+      add(
+        this.add
+          .text(x, y + 26, TYPES[t].name, {
+            fontSize: Math.max(10, Math.min(12, Math.floor((92 / TYPES[t].name.length) * 1.5))) + 'px',
+            color: '#e8ecf3',
+          })
+          .setOrigin(0.5),
+      );
+      add(this.add.rectangle(x, y - 34, 92, 4, RARITY_COLORS[TYPES[t].rarity || 0]));
+      bg.on('pointerdown', () => {
+        SFX.play('select');
+        const cnt = this.craftSel.filter((q) => q === t).length;
+        if (cnt === 1 && this.craftSel.length === 1) this.craftSel.push(t);
+        else if (cnt > 0) this.craftSel = this.craftSel.filter((q) => q !== t);
+        else {
+          this.craftSel.push(t);
+          if (this.craftSel.length > 2) this.craftSel.shift();
+        }
+        this.craftMsg = '';
+        this.show('shop');
+      });
+    });
+  }
+  buildBook() {
+    const c = this.content,
+      add = (o) => {
+        c.add(o);
+        return o;
+      };
+    add(
+      this.add
+        .text(W - 36, 74, 'Открыто рецептов: ' + knownRecipes.size + ' из ' + RECIPES.length, {
+          fontFamily: 'Georgia, serif',
+          fontSize: '22px',
+          color: '#ffd166',
+          stroke: '#000',
+          strokeThickness: 4,
+        })
+        .setOrigin(1, 0.5),
+    );
+    RECIPES.forEach((rec, i) => {
+      const y = 196 + i * 96,
+        known = knownRecipes.has(i);
+      add(this.add.rectangle(W / 2, y, 1220, 86, 0x1b2232).setStrokeStyle(3, known ? 0x7be39a : 0x3b4666));
+      const ic = (t, x) => {
+        if (known) {
+          const im = this.add.image(x, y - 8, 'white_' + spriteOf(t));
+          fitIcon(im, 54);
+          add(im);
+          add(this.add.text(x, y + 32, TYPES[t].name, { fontSize: '13px', color: '#c7ced9' }).setOrigin(0.5));
+        } else
+          add(
+            this.add
+              .text(x, y, '?', { fontFamily: 'Georgia, serif', fontSize: '44px', color: '#3b4666' })
+              .setOrigin(0.5),
+          );
+      };
+      ic(rec.a, 110);
+      add(
+        this.add
+          .text(190, y - 8, '+', { fontFamily: 'Georgia, serif', fontSize: '34px', color: '#ffd166' })
+          .setOrigin(0.5),
+      );
+      ic(rec.b, 270);
+      add(
+        this.add
+          .text(350, y - 8, '→', { fontFamily: 'Georgia, serif', fontSize: '34px', color: '#ffd166' })
+          .setOrigin(0.5),
+      );
+      ic(rec.res, 430);
+      if (known) {
+        const rt = TYPES[rec.res];
+        add(
+          this.add
+            .text(500, y - 24, rt.name, { fontFamily: 'Georgia, serif', fontSize: '24px', color: '#f4f7fb' })
+            .setOrigin(0, 0.5),
+        );
+        add(
+          this.add
+            .text(720, y - 24, '◆ ' + RARITY_NAMES[rt.rarity || 0] + ' · цена крафта ' + craftCost(rec.res), {
+              fontSize: '18px',
+              color: RARITY_CSS[rt.rarity || 0],
+            })
+            .setOrigin(0, 0.5),
+        );
+        add(
+          this.add
+            .text(500, y + 12, rt.desc.split('. ')[0].replace(/\.$/, '') + '.', {
+              fontSize: '17px',
+              color: '#d5dbe6',
+              wordWrap: { width: 700 },
+            })
+            .setOrigin(0, 0.5),
+        );
+      } else
+        add(
+          this.add
+            .text(500, y, 'Рецепт неизвестен. Пробуйте сочетания во вкладке «Крафт».', {
+              fontSize: '20px',
+              color: '#8f99ad',
+            })
+            .setOrigin(0, 0.5),
+        );
+    });
+  }
+  craftNow() {
+    const sel = this.craftSel;
+    if (sel.length < 2) {
+      SFX.play('deny');
+      return;
+    }
+    const idx = findRecipe(sel[0], sel[1]);
+    if (idx < 0) {
+      SFX.play('deny');
+      return;
+    }
+    const rec = RECIPES[idx],
+      cost = craftCost(rec.res);
+    if (owned.has(rec.res) || tokens < cost || !owned.has(sel[0]) || !owned.has(sel[1])) {
+      SFX.play('deny');
+      return;
+    }
+    tokens -= cost;
+    owned.add(rec.res);
+    knownRecipes.add(idx);
+    const victim = Phaser.Utils.Array.GetRandom(sel);
+    let lost = null;
+    if (!START.includes(victim)) {
+      owned.delete(victim);
+      lost = victim;
+    }
+    playerDeck = playerDeck.filter((t) => owned.has(t));
+    for (const t of START) {
+      if (playerDeck.length >= DECK_MIN) break;
+      if (!playerDeck.includes(t) && owned.has(t)) playerDeck.push(t);
+    }
+    playerDeck = ALL.filter((t) => playerDeck.includes(t));
+    saveOwned();
+    saveTokens();
+    saveDeck(playerDeck);
+    saveRecipes();
+    this.craftMsg =
+      'Создано: ' +
+      TYPES[rec.res].name +
+      '. ' +
+      (lost ? 'Пропала: ' + TYPES[lost].name : 'Стартовая фигура уцелела');
+    this.craftSel = [];
+    SFX.play('reveal');
+    this.cameras.main.flash(180, 255, 240, 160);
+    this.show('shop');
+  }
+  buildMaster() {
+    const c = this.content,
+      add = (o) => {
+        c.add(o);
+        return o;
+      };
+    if (this.masterMsg)
+      add(
+        this.add
+          .text(W - 36, 74, this.masterMsg, {
+            fontFamily: 'Georgia, serif',
+            fontSize: '20px',
+            color: '#e0a8ff',
+            stroke: '#000',
+            strokeThickness: 4,
+          })
+          .setOrigin(1, 0.5),
+      );
+    add(
+      this.add
+        .text(W / 2, 170, 'Покупайте повторы за жетоны. Три повтора фигуры дают ей мастерство.', {
+          fontSize: '21px',
+          color: '#d5dbe6',
+        })
+        .setOrigin(0.5),
+    );
+    const list = ALL.filter((t) => owned.has(t) && MASTER[t]);
+    list.forEach((t, i) => {
+      const col = i % 8,
+        row = Math.floor(i / 8),
+        x = W / 2 + (col - 3.5) * 150,
+        y = 250 + row * 165;
+      this.card(x, y, 112, 100, t, { plain: true });
+      const got = masterOwned(t);
+      add(
+        this.add
+          .text(
+            x,
+            y + 62,
+            got ? '★ Мастер' : 'Повторы ' + Math.min(mastery.dups[t] || 0, MASTER_NEED) + '/' + MASTER_NEED,
+            { fontSize: '15px', color: got ? '#e0a8ff' : '#b79ad6' },
+          )
+          .setOrigin(0.5),
+      );
+      if (!got) {
+        const price = masterPrice(t),
+          can = tokens >= price;
+        makeButton(this, x, y + 90, 126, 30, 'Купить · ' + price, () => this.buyMaster(t), {
+          fill: can ? 0x2f6b45 : 0x2a2f3d,
+          hover: can ? 0x3c8458 : 0x2a2f3d,
+          stroke: can ? 0x7be39a : 0x4a5265,
+          size: '16px',
+          color: can ? '#ffffff' : '#8b93a5',
+          parent: c,
+        });
+      }
+    });
+  }
+  buyMaster(t) {
+    const price = masterPrice(t);
+    if (!owned.has(t) || !MASTER[t] || masterOwned(t) || tokens < price) {
+      SFX.play('deny');
+      return;
+    }
+    tokens -= price;
+    saveTokens();
+    const dup = (mastery.dups[t] || 0) + 1;
+    mastery.dups[t] = dup;
+    let master = false;
+    if (dup >= MASTER_NEED) {
+      mastery.done.add(t);
+      mastery.use.add(t);
+      master = true;
+    }
+    saveMastery();
+    this.masterMsg = master
+      ? 'Мастерство: ' + TYPES[t].name + '!'
+      : 'Повтор ' + dup + '/' + MASTER_NEED + ': ' + TYPES[t].name;
+    SFX.play(master ? 'reveal' : 'select');
+    if (master) this.cameras.main.flash(180, 200, 150, 255);
+    this.show('shop');
+  }
+  openBox() {
+    if (this.busyBox || tokens < BOX_COST || !this.crate || !this.crate.scene) {
+      SFX.play('deny');
+      return;
+    }
+    this.busyBox = true;
+    tokens -= BOX_COST;
+    saveTokens();
+    const t = weightedPick(ALL),
+      isNew = !owned.has(t);
+    owned.add(t);
+    saveOwned();
+    let master = false,
+      maxed = false,
+      dup = 0;
+    if (!isNew && MASTER[t]) {
+      if (masterOwned(t)) {
+        maxed = true;
+        tokens += 1;
+        saveTokens();
+      } else {
+        dup = (mastery.dups[t] || 0) + 1;
+        mastery.dups[t] = dup;
+        if (dup >= MASTER_NEED) {
+          mastery.done.add(t);
+          mastery.use.add(t);
+          master = true;
+        }
+        saveMastery();
+      }
+    }
+    SFX.play('crate');
+    this.tweens.add({
+      targets: this.crate,
+      angle: { from: -9, to: 9 },
+      duration: 70,
+      yoyo: true,
+      repeat: 7,
+      onComplete: () => {
+        this.busyBox = false;
+        this.reveal = { type: t, isNew, master, maxed, dup };
+        if (this.tab === 'shop') {
+          this.popReveal = true;
+          SFX.play('reveal');
+          this.show('shop');
+        }
+      },
+    });
+  }
+  buildInv() {
+    const c = this.content,
+      add = (o) => {
+        c.add(o);
+        return o;
+      };
+    add(
+      this.add
+        .text(W / 2, 32, 'Инвентарь', {
+          fontFamily: 'Georgia, serif',
+          fontSize: '42px',
+          color: '#f0d9b5',
+          stroke: '#241a10',
+          strokeThickness: 8,
+        })
+        .setOrigin(0.5),
+    );
+    add(
+      this.add.text(36, 72, 'Колода  ' + playerDeck.length + '/' + DECK_MAX + '  (минимум ' + DECK_MIN + ')', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '24px',
+        color: '#ffd166',
+      }),
+    );
+    for (let i = 0; i < DECK_MAX; i++) {
+      const x = W / 2 + (i - (DECK_MAX - 1) / 2) * 150,
+        y = 170;
+      if (playerDeck[i]) this.card(x, y, 136, 140, playerDeck[i], { focus: this.focus === playerDeck[i] });
+      else {
+        add(this.add.rectangle(x, y, 136, 140, 0x1a2133).setStrokeStyle(3, 0x3b4666));
+        add(this.add.text(x, y, '+', { fontSize: '48px', color: '#3b4666' }).setOrigin(0.5));
+      }
+    }
+    add(
+      this.add.text(
+        36,
+        254,
+        'Коллекция: ' + owned.size + ' из ' + ALL.length + '  (потяните вниз-вверх, чтобы листать)',
+        { fontFamily: 'Georgia, serif', fontSize: '22px', color: '#ffd166' },
+      ),
+    );
+    const VX = 20,
+      VY = 282,
+      VW = W - 40,
+      VH = 274;
+    this.view = { x: VX, y: VY, w: VW, h: VH };
+    const sc = this.add.container(0, 0);
+    add(sc);
+    if (this.maskG && this.maskG.scene) this.maskG.destroy();
+    const mg = this.make.graphics({ x: 0, y: 0, add: false });
+    mg.fillStyle(0xffffff);
+    mg.fillRect(VX, VY, VW, VH);
+    this.maskG = mg;
+    sc.setMask(mg.createGeometryMask());
+    const idx = (t) => ALL.indexOf(t);
+    const sorter = (a, b) => TYPES[a].rarity - TYPES[b].rarity || idx(a) - idx(b);
+    const openL = ALL.filter((t) => isUnlocked(t)).sort(sorter),
+      lockL = ALL.filter((t) => !isUnlocked(t)).sort(sorter);
+    const prev = this.content;
+    this.content = sc;
+    let y = VY + 4;
+    const header = (txt) => {
+      sc.add(this.add.text(36, y + 4, txt, { fontFamily: 'Georgia, serif', fontSize: '20px', color: '#b8c0cc' }));
+      y += 32;
+    };
+    const place = (list) => {
+      list.forEach((t, i) => {
+        const col = i % 8,
+          row = Math.floor(i / 8);
+        const x = W / 2 + (col - 3.5) * 152,
+          yy = y + row * 136 + 64;
+        this.card(x, yy, 140, 124, t, { focus: this.focus === t, list: true });
+      });
+      y += Math.ceil(list.length / 8) * 136;
+    };
+    header('Открытые: ' + openL.length);
+    place(openL);
+    if (lockL.length) {
+      header('Закрытые: ' + lockL.length);
+      place(lockL);
+    }
+    this.content = prev;
+    this.maxScroll = Math.max(0, y - VY + 4 - VH);
+    this.scrollY = Phaser.Math.Clamp(this.scrollY || 0, 0, this.maxScroll);
+    sc.y = -this.scrollY;
+    this.scrollC = sc;
+    if (this.maxScroll > 0) {
+      add(this.add.rectangle(W - 12, VY + VH / 2, 6, VH, 0x2a3144));
+      this.thumb = add(this.add.rectangle(W - 12, VY, 6, 40, 0x8fd3ff).setOrigin(0.5, 0));
+      this.updateThumb();
+    } else this.thumb = null;
+    const px = W / 2,
+      py = 612;
+    add(this.add.rectangle(px, py, 1180, 88, 0x1b2232).setStrokeStyle(3, 0x3b4666));
+    if (!this.focus) {
+      add(
+        this.add
+          .text(px, py, 'Нажмите на карту, чтобы открыть её характеристики и экипировать', {
+            fontSize: '22px',
+            color: '#9aa4b5',
+          })
+          .setOrigin(0.5),
+      );
+      return;
+    }
+    const t = this.focus,
+      cfg = cfgFor(t, 'white'),
+      unlocked = isUnlocked(t),
+      inDeck = playerDeck.includes(t);
+    add(
+      this.add.text(px - 570, py - 36, cfg.name, {
+        fontFamily: 'Georgia, serif',
+        fontSize: '30px',
+        color: '#f4f7fb',
+      }),
+    );
+    add(
+      this.add.text(px - 240, py - 34, '◆ ' + RARITY_NAMES[cfg.rarity || 0], {
+        fontFamily: 'Georgia, serif',
+        fontSize: '22px',
+        color: RARITY_CSS[cfg.rarity || 0],
+        stroke: '#000',
+        strokeThickness: 3,
+      }),
+    );
+    add(
+      this.add.text(
+        px - 570,
+        py - 2,
+        'Цена: ' +
+          cfg.cost +
+          '    ' +
+          (cfg.statText || 'Здоровье: ' + cfg.hp + (cfg.squad ? ' (×' + cfg.squad + ')' : '')),
+        { fontSize: '19px', color: '#ffd166' },
+      ),
+    );
+    add(
+      this.add.text(
+        px - 570,
+        py + 20,
+        unlocked ? cfg.desc : 'Закрыто. Фигуру можно получить за ELO (каждые 100) или из ящика в мастерской.',
+        { fontSize: '18px', color: unlocked ? '#c7ced9' : '#ffb4b4', wordWrap: { width: 700 } },
+      ),
+    );
+    if (!unlocked) {
+      makeButton(this, px + 470, py, 260, 60, 'Недоступна', () => {}, {
+        fill: 0x2a2f3d,
+        stroke: 0x4a5265,
+        size: '24px',
+        color: '#8b93a5',
+        hover: 0x2a2f3d,
+        parent: c,
+      });
+    } else if (inDeck) {
+      const can = playerDeck.length > DECK_MIN;
+      makeButton(
+        this,
+        px + 470,
+        py,
+        260,
+        60,
+        can ? 'Убрать из колоды' : 'Минимум ' + DECK_MIN + ' карты',
+        () => {
+          if (!can) return;
+          playerDeck = playerDeck.filter((x) => x !== t);
+          saveDeck(playerDeck);
+          this.show('inv');
+        },
+        {
+          fill: can ? 0x7a2f3a : 0x2a2f3d,
+          stroke: can ? 0xff8a8a : 0x4a5265,
+          size: '24px',
+          color: can ? '#ffffff' : '#8b93a5',
+          hover: can ? 0x964050 : 0x2a2f3d,
+          parent: c,
+        },
+      );
+    } else {
+      const can = playerDeck.length < DECK_MAX;
+      makeButton(
+        this,
+        px + 470,
+        py,
+        260,
+        60,
+        can ? 'В колоду' : 'Колода полна',
+        () => {
+          if (!can) return;
+          playerDeck = ALL.filter((x) => playerDeck.includes(x) || x === t);
+          saveDeck(playerDeck);
+          this.show('inv');
+        },
+        {
+          fill: can ? 0x2f6b45 : 0x2a2f3d,
+          stroke: can ? 0x7be39a : 0x4a5265,
+          size: '24px',
+          color: can ? '#ffffff' : '#8b93a5',
+          hover: can ? 0x3c8458 : 0x2a2f3d,
+          parent: c,
+        },
+      );
+    }
+  }
+}
+
+class Main extends SoloEffects {
+  constructor() {
+    super('game');
+  }
+  init(data) {
+    this.net = data?.net ?? null;
+    this.mySide = this.net?.info.side ?? 'white';
+    this._leaving = false;
+    this._settingsOpen = false;
+    this.closeSettings = null;
+    this.over = false;
+    this.confirming = false;
+    this.panel = null;
+    this.challenger =
+      !this.net && selectedChallenger ? CHALLENGERS.find((c) => c.id === selectedChallenger) : null;
+    this.mode = this.net ? this.net.info.mode : this.challenger ? 'standard' : selectedMode;
+    this.masters = this.net ? this.net.info.masters : playerDeck.filter(isMaster);
+    this.selected = -1;
+    this.lastFrame = null;
+    this.countdown = 3000;
+    this.lastCount = 4;
+    this.introT = 0;
+    this.intro = null;
+    this.bubble = null;
+    this.lastSay = -9999;
+    this.engineDuck = null;
+    this.battle = null;
+    if (!this.net) {
+      const easy = this.challenger ? 0 : Phaser.Math.Clamp((900 - elo) / 600, 0, 1);
+      this.aiThink = 1500;
+      this.chThink = this.challenger ? this.challenger.think || 1 : 1 + 0.4 * easy;
+      this.battle = new Battle({
+        mode: this.mode,
+        white: { deck: playerDeck, masters: this.masters, mana: Math.round(easy) },
+        black: {
+          deck: this.challenger?.deck ?? buildAIDeck(easy > 0.5),
+          energy: this.challenger?.energy ?? 1 - 0.2 * easy,
+        },
+      });
+    }
+  }
+  create() {
+    fitCam(this);
+    animBg(this, true, !!this.challenger);
+    this.board();
+    this.worldView = new BattleView(this, this.mySide, !!this.net);
+    this.ui();
+    this.setupCountdown();
+    if (this.challenger) {
+      this.setupChallenger();
+      this.showIntro();
+    }
+    if (this.net) this.net.ready();
+    else this.showFrame(this.battle.frame('white'));
+  }
+  place(pointer) {
+    if (
+      this.over ||
+      this._leaving ||
+      this.selected < 0 ||
+      this.countdown > 0 ||
+      this.panel ||
+      this._settingsOpen ||
+      this.confirming ||
+      this.introT > 0
+    )
+      return;
+    const px = pointer.worldX,
+      py = pointer.worldY;
+    const c = Math.floor((px - BX) / CELL),
+      r = Math.floor((py - BY) / CELL);
+    if (c < 0 || c >= COLS || r < 0 || r >= ROWS || py >= H - 144 || !this.lastFrame) return;
+    const slot = this.selected,
+      card = this.lastFrame.hand[slot],
+      rev = this.lastFrame.rev;
+    const action = { slot, card, c, r: this.mySide === 'black' ? ROWS - 1 - r : r, rev };
+    if (this.net) {
+      if (this.lastFrame.phase === 'playing' && !this.lastFrame.pause) this.net.play(action);
+      return;
+    }
+    const error = this.battle.play('white', action);
+    if (error) this.deny(error, px, py);
+    else if (this.challenger && Math.random() < 0.22) this.say('react');
+  }
+  deny(code, x = W / 2, y = H - 180) {
+    SFX.play('deny');
+    this.note(denied[code] || 'Ход недоступен', x, y);
+  }
+  showFrame(frame) {
+    const prev = this.lastFrame;
+    this.lastFrame = frame;
+    this.worldView.sync(frame);
+    if (!prev || prev.mana !== frame.mana || prev.rev !== frame.rev) {
+      this.mana.setText('Очки: ' + frame.mana + '/' + MAX_MANA);
+      if (prev && prev.mana < frame.mana)
+        this.tweens.add({ targets: this.mana, scale: { from: 1.25, to: 1 }, duration: 240 });
+      this.refresh();
+    }
+    if (!prev || prev.enemyMana !== frame.enemyMana) this.aiText.setText('Энергия врага: ' + frame.enemyMana);
+    this.manaFill.width = 240 * frame.progress;
+  }
+  board() {
+    for (let r = 0; r < ROWS; r++)
+      for (let c = 0; c < COLS; c++) {
+        const x = BX + c * CELL + CELL / 2,
+          y = BY + r * CELL + CELL / 2,
+          l = (r + c) % 2 === 0,
+          col = l ? 0xead8b7 : 0x8b5e3c;
+        const cell = this.add.rectangle(x, y, CELL - 1, CELL - 1, col);
+        cell.setStrokeStyle(1, 0x000000, 0.12);
+        cell.setInteractive();
+        cell.on('pointerdown', (p) => this.place(p));
+        cell.on('pointerover', () => {
+          if (!this.over && this.selected >= 0) cell.setFillStyle(0x8fd3ff, 0.4);
+        });
+        cell.on('pointerout', () => cell.setFillStyle(col, 1));
+        cell.on('pointerup', () => cell.setFillStyle(col, 1));
+      }
+    this.add.rectangle(BX + BW / 2, BY + BH / 2, BW + 10, BH + 10).setStrokeStyle(8, 0x5b4636);
+    this.add
+      .text(BX + BW * 0.22, 20, 'SLASHMATE', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '28px',
+        color: '#f0d9b5',
+        stroke: '#241a10',
+        strokeThickness: 6,
+      })
+      .setOrigin(0.5);
+    this.add
+      .text(BX + BW / 2 + 150, 20, 'Режим: ' + MODES[this.mode].name, {
+        fontFamily: 'Georgia, serif',
+        fontSize: '18px',
+        color: MODES[this.mode].color,
+        stroke: '#000',
+        strokeThickness: 4,
+      })
+      .setOrigin(0, 0.5);
+    this.aiText = this.add
+      .text(W - 20, 10, 'Энергия врага: 0', {
+        fontSize: '20px',
+        color: '#ffb4b4',
+        stroke: '#000',
+        strokeThickness: 3,
+      })
+      .setOrigin(1, 0);
+    this.add.text(14, 64, 'ELO: ' + elo, {
+      fontFamily: 'Georgia, serif',
+      fontSize: '24px',
+      color: '#8fd3ff',
+      stroke: '#000',
+      strokeThickness: 4,
+    });
+
+    if (this.net) {
+      makeButton(
+        this,
+        84,
+        24,
+        140,
+        40,
+        'Сдаться',
+        () => {
+          if (!this.over) this.confirming = true;
+        },
+        { size: '20px', fill: 0x542d3c, stroke: 0xd67c84 },
+      );
+      this.add.circle(28, 116, 6, 0x7be39a);
+      this.add.text(40, 116, 'Онлайн · 1×1', { fontSize: '17px', color: '#9be7b7' }).setOrigin(0, 0.5);
+      this.add.text(20, 146, 'Вы играете\nза белых', { fontSize: '17px', color: '#dedcf0' });
+    } else {
+      makeButton(this, 84, 24, 140, 40, '☰ Меню', () => goScene(this, 'lobby'), {
+        size: '20px',
+        fill: 0x2a3144,
+        stroke: 0x59637a,
+      });
+    }
+    addMute(this, W - 90, 66);
+    addFs(this, W - 90, 112);
+    addSettings(this, W - 90, canFullscreen() ? 158 : 112);
+  }
+  ui() {
+    this.add.rectangle(W / 2, H - 144 + 600, 8000, 1200, 0x22262f);
+    this.add.rectangle(W / 2, H - 144, 8000, 4, 0x3b4250);
+    this.mana = this.add.text(24, H - 125, 'Очки: 0', {
+      fontFamily: 'Georgia, serif',
+      fontSize: '32px',
+      color: '#ffd166',
+      stroke: '#000',
+      strokeThickness: 4,
+    });
+    this.cards = [];
+    for (let i = 0; i < 3; i++) {
+      const x = W / 2 + (i - 1) * 200,
+        y = H - 72;
+      const card = this.add
+        .rectangle(x, y, 184, 124, 0x333a48)
+        .setStrokeStyle(4, 0x59637a)
+        .setInteractive({ useHandCursor: true });
+      const icon = this.add.image(x, y - 18, 'white_pawn').setDisplaySize(70, 70);
+      const label = this.add
+        .text(x, y + 40, '', { fontSize: '20px', color: '#e8ecf3', fontStyle: 'bold' })
+        .setOrigin(0.5);
+      card.on('pointerdown', () => {
+        if (!this.over && !this.panel) {
+          SFX.play('select');
+          this.selected = i;
+          this.refresh();
+        }
+      });
+      this.cards.push({
+        card,
+        icon,
+        label,
+        baseY: y,
+        cur: y,
+        parts: [
+          [card, 0],
+          [icon, -18],
+          [label, 40],
+        ],
+      });
+    }
+    this.cards.forEach((z, i) => {
+      z.parts.forEach((p) => {
+        p[0].y = z.baseY + p[1] + 170;
+      });
+      this.moveCard(z, z.baseY, 300 + i * 130, 'Back.easeOut');
+    });
+    this.manaBg = this.add
+      .rectangle(24, H - 72, 240, 14, 0x111318)
+      .setOrigin(0, 0.5)
+      .setStrokeStyle(2, 0x000000);
+    this.manaFill = this.add.rectangle(24, H - 72, 0, 14, 0xb36cff).setOrigin(0, 0.5);
+  }
+  moveCard(z, ty, delay, ease) {
+    z.cur = ty;
+    z.parts.forEach((p) => {
+      this.tweens.killTweensOf(p[0]);
+      this.tweens.add({
+        targets: p[0],
+        y: ty + p[1],
+        duration: ease ? 520 : 160,
+        delay: delay || 0,
+        ease: ease || 'Quad.easeOut',
+      });
+    });
+  }
+  setupCountdown() {
+    this.dim = this.add.rectangle(W / 2, H / 2, 8000, 6000, 0x000000, 0.82).setDepth(55);
+    this.cdText = this.add
+      .text(W / 2, H / 2 - 30, '', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '160px',
+        color: '#ffd166',
+        stroke: '#000',
+        strokeThickness: 14,
+      })
+      .setOrigin(0.5)
+      .setDepth(56);
+    this.cdSub = this.add
+      .text(
+        W / 2,
+        H / 2 + 90,
+        this.challenger
+          ? 'Босс: ' + this.challenger.name
+          : this.net
+            ? 'Соперник найден  ·  ' + MODES[this.mode].name
+            : 'Раунд начинается',
+        { fontFamily: 'Georgia, serif', fontSize: '30px', color: '#f4f7fb', stroke: '#000', strokeThickness: 6 },
+      )
+      .setOrigin(0.5)
+      .setDepth(56);
+  }
+
+  tickCountdown(left) {
+    if (this.countdown <= 0) return;
+    this.countdown = Math.max(0, left);
+    this.dim.setAlpha((0.82 * this.countdown) / 3000);
+    if (this.countdown === 0) {
+      this.dim.destroy();
+      if (this.lastCount === 4) {
+        this.cdText.destroy();
+        this.cdSub.destroy();
+        return;
+      }
+    }
+    const n = Math.ceil(this.countdown / 1000);
+    if (n > 0 && n !== this.lastCount) {
+      this.lastCount = n;
+      this.cdText.setText(String(n));
+      SFX.play('count');
+      this.tweens.add({
+        targets: this.cdText,
+        scale: { from: 1.9, to: 1 },
+        alpha: { from: 0, to: 1 },
+        duration: 300,
+        ease: 'Back.easeOut',
+      });
+    }
+    if (this.countdown <= 0) {
+      SFX.play('go');
+      if (this.challenger) this.say('start', true);
+      this.cdText.setText('БОЙ!');
+      this.tweens.add({ targets: this.cdText, scale: { from: 1.7, to: 1 }, duration: 260, ease: 'Back.easeOut' });
+      this.tweens.add({
+        targets: [this.cdText, this.cdSub],
+        alpha: 0,
+        delay: 650,
+        duration: 450,
+        onComplete: () => {
+          this.cdText.destroy();
+          this.cdSub.destroy();
+        },
+      });
+    }
+  }
+
+  refresh() {
+    if (!this.lastFrame) return;
+    const { hand, mana } = this.lastFrame;
+    this.cards.forEach((z, i) => {
+      const type = hand[i],
+        cfg = cardConfig(type, this.masters.includes(type)),
+        ok = mana >= cfg.cost,
+        sel = this.selected === i;
+      z.card.setFillStyle(sel ? 0x4a5a78 : 0x333a48);
+      z.card.setStrokeStyle(cfg.master ? 6 : 4, sel ? 0x8fd3ff : cfg.master ? 0xb44cff : 0x59637a);
+      if (z.parts) {
+        const want = sel ? z.baseY - 16 : z.baseY;
+        if (z.cur !== want) this.moveCard(z, want);
+      }
+      z.card.setAlpha(ok ? 1 : 0.55);
+      z.icon.setTexture('white_' + (cfg.sprite || spriteOf(type)));
+      fitIcon(z.icon, 70);
+      z.icon.setAlpha(ok ? 1 : 0.45);
+      z.label.setText(cfg.name + ' • ' + cfg.cost);
+      z.label.setFontSize(Math.min(20, Math.floor(310 / (cfg.name.length + 4))) + 'px');
+      z.label.setAlpha(ok ? 1 : 0.55);
+    });
+  }
+  showRating(rm, x, y) {
+    const g = GRADES[rm.grade];
+    if (rm.grade === 'brilliant') {
+      shoutBrilliant();
+      this.cameras.main.shake(180, 0.004);
+    }
+    const cx = Phaser.Math.Clamp(x, BX + 90, BX + BW - 90),
+      cy = Math.max(BY + 50, y - CELL * 1.2);
+    const c = this.add.container(cx, cy).setDepth(95);
+    c.add(this.add.circle(0, 0, 24, g.col).setStrokeStyle(4, 0x14161c));
+    if (g.sym === '★') {
+      const st = this.add.graphics();
+      st.fillStyle(0xffffff, 1);
+      st.lineStyle(2, 0x14161c, 1);
+      st.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = -Math.PI / 2 + (i * Math.PI) / 5,
+          rr = i % 2 ? 7 : 15;
+        const px = Math.cos(a) * rr,
+          py = Math.sin(a) * rr + 1;
+        if (i) st.lineTo(px, py);
+        else st.moveTo(px, py);
+      }
+      st.closePath();
+      st.fillPath();
+      st.strokePath();
+      c.add(st);
+    } else
+      c.add(
+        this.add
+          .text(0, 0, g.sym, {
+            fontFamily: 'Georgia, serif',
+            fontSize: g.sym.length > 1 ? '24px' : '30px',
+            color: '#ffffff',
+            fontStyle: 'bold',
+            stroke: '#14161c',
+            strokeThickness: 4,
+          })
+          .setOrigin(0.5),
+      );
+    c.add(
+      this.add
+        .text(0, 36, g.name, {
+          fontFamily: 'Georgia, serif',
+          fontSize: '20px',
+          color: g.css,
+          stroke: '#000',
+          strokeThickness: 5,
+        })
+        .setOrigin(0.5),
+    );
+    if (rm.why && rm.grade !== 'good')
+      c.add(
+        this.add
+          .text(0, 60, rm.why, {
+            fontSize: '17px',
+            color: '#f1f4fa',
+            stroke: '#000',
+            strokeThickness: 4,
+            wordWrap: { width: 290 },
+            align: 'center',
+          })
+          .setOrigin(0.5, 0),
+      );
+    c.setScale(0.4);
+    c.setAlpha(0);
+    SFX.play(g.sfx);
+    this.tweens.add({ targets: c, scale: 1, alpha: 1, duration: 220, ease: 'Back.easeOut' });
+    this.tweens.add({
+      targets: c,
+      y: cy - 36,
+      alpha: 0,
+      delay: 1300,
+      duration: 600,
+      onComplete: () => c.destroy(),
+    });
+  }
+  ratingTotal() {
+    return GRADE_ORDER.reduce((a, k) => a + this.ratings[k], 0);
+  }
+
+  updatePanel(kind, message) {
+    if (this.panel?.kind !== kind) {
+      this.panel?.root.destroy();
+      this.panel = null;
+      if (kind) {
+        this.panel = matchPanel(
+          this,
+          kind,
+          () => goScene(this, 'lobby'),
+          () => {
+            this.confirming = false;
+            this.net.leave();
+          },
+          () => {
+            this.confirming = !this.confirming;
+          },
+        );
+      }
+    }
+    if (this.panel) this.panel.message.setText(message);
+  }
+  networkUpdate(dt) {
+    const net = this.net;
+    if (net.pending) {
+      const frame = net.pending;
+      net.pending = null;
+      this.showFrame(frame);
+      if (frame.phase !== 'loading') this.tickCountdown(frame.countdown);
+    }
+    if (net.denial) {
+      this.deny(net.denial);
+      net.denial = null;
+    }
+    if (net.result) {
+      const result = net.result;
+      this.closeSettings?.();
+      this.updatePanel(null);
+      if (result.winner) this.end(result);
+      else {
+        this.over = true;
+        this.updatePanel('cancelled', 'Матч не состоялся. Рейтинг не изменился.');
+      }
+      net.acknowledge();
+      return;
+    }
+    const frame = this.lastFrame;
+    if (net.error) {
+      this.updatePanel('error', net.error);
+      return;
+    }
+    if (this.confirming) this.updatePanel('confirm', 'Выход из матча засчитается как поражение.');
+    else if (net.status === 'recovering') this.updatePanel('recovering', 'Пробуем вернуться в матч…');
+    else if (net.leaving) this.updatePanel('leaving', 'Ждём ответ сервера…');
+    else if (frame?.pause) {
+      if (frame.pause.side === this.mySide) this.updatePanel('recovering', 'Синхронизируем состояние…');
+      else
+        this.updatePanel('waiting', 'Бой приостановлен. Ждём ещё ' + Math.ceil(frame.pause.left / 1000) + ' с.');
+    } else if (!frame || frame.phase === 'loading') this.updatePanel('loading', 'Ждём готовности соперника…');
+    else this.updatePanel(null);
+    if (!frame?.pause && net.status === 'matched') this.worldView.update(dt);
+  }
+  update(time, dt) {
+    try {
+      if (this.over || this._leaving) return;
+      if (this.bgTile) {
+        this.bgTile.tilePositionX += dt * 0.015;
+        this.bgTile.tilePositionY += dt * 0.01;
+      }
+      if (this.net) {
+        this.networkUpdate(dt);
+        return;
+      }
+      if (PAUSED) return;
+      if (this.introT > 0) {
+        this.introT -= dt;
+        if (this.introT <= 0) this.hideIntro();
+        return;
+      }
+      if (this.countdown > 0) {
+        this.tickCountdown(this.countdown - dt);
+        return;
+      }
+      this.aiPlay(dt);
+      this.chUpdate(dt);
+      const b = this.battle;
+      b.step(dt);
+      this.showFrame(b.frame('white'));
+      b.events.length = 0;
+      this.worldView.update(dt);
+      if (b.winner)
+        this.end({ winner: b.winner, killer: b.killer, reason: 'king', score: b.players.white.score.summary() });
+    } catch (e) {
+      softErr(e);
+    }
+  }
+  end(result) {
+    if (this.over) return;
+    this.over = true;
+    const won = result.winner === this.mySide;
+    const oldElo = elo;
+    this.ratings = result.score.ratings;
+    const cz = cheatOn && !this.net;
+    // The guest profile remains on the device. A resumed result is applied only once.
+    let repeated = false;
+    if (this.net) {
+      try {
+        repeated = localStorage.getItem('cr_last_pvp') === result.id;
+        if (!repeated) localStorage.setItem('cr_last_pvp', result.id);
+      } catch {}
+    }
+    const { delta, gain, eloB, tokB } =
+      cz || repeated
+        ? { delta: 0, gain: 0, eloB: 0, tokB: 0 }
+        : this.net
+          ? result.reward
+          : payout(won, result.score.points, !!this.challenger);
+    elo = Math.max(0, elo + delta + eloB);
+    saveElo(elo);
+    const real = elo - oldElo;
+    if (!cz && !repeated) {
+      if (won) {
+        wins++;
+        saveWins(wins);
+        if (this.challenger) {
+          beaten.add(this.challenger.id);
+          saveBeaten();
+        }
+      }
+      tokens += gain + tokB;
+      saveTokens();
+    }
+    const rewards = cz || repeated ? [] : grantEloRewards();
+    const aiChange = this.net || this.challenger || cz ? null : updateAIRoster(won);
+    const st = result.score,
+      killer = result.killer?.name || 'неизвестная сила';
+    const ended =
+      result.reason === 'surrender'
+        ? won
+          ? 'Соперник сдался'
+          : 'Вы сдались'
+        : result.reason === 'disconnect'
+          ? won
+            ? 'Соперник не вернулся в матч'
+            : 'Время на переподключение истекло'
+          : null;
+    const killerKey = ended
+      ? won
+        ? 'white_king'
+        : 'black_king'
+      : result.killer?.type
+        ? this.worldView.side(result.killer.side) + '_' + result.killer.type
+        : null;
+    SFX.play(won ? 'win' : 'lose');
+    if (this.challenger) this.say(won ? 'lose' : 'win', true);
+    const ov = this.add
+      .rectangle(W / 2, H / 2, 8000, 6000, 0x000000, 0.72)
+      .setDepth(120)
+      .setInteractive();
+    ov.setAlpha(0);
+    this.tweens.add({ targets: ov, alpha: 1, duration: 400 });
+    const root = [];
+    const top = this.add.container(0, 0).setDepth(121),
+      pInfo = this.add.container(0, 0).setDepth(121),
+      pMoves = this.add.container(0, 0).setDepth(121);
+    root.push(top, pInfo, pMoves);
+    const T = (par, x, y, txt, size, color, font, ox) => {
+      const o = this.add
+        .text(x, y, txt, {
+          fontFamily: font ? 'Georgia, serif' : 'system-ui, sans-serif',
+          fontSize: size,
+          color: color,
+          stroke: '#000',
+          strokeThickness: font ? 5 : 0,
+        })
+        .setOrigin(ox === undefined ? 0.5 : ox, 0.5);
+      par.add(o);
+      return o;
+    };
+    const aiLine = aiChange
+      ? aiChange.added
+        ? 'Противник освоил новую фигуру: ' + TYPES[aiChange.added].name
+        : 'Противник убрал из колоды: ' + TYPES[aiChange.removed].name
+      : null;
+    const eloTxt = 'ELO: ' + oldElo + ' → ' + elo + '  (' + (real >= 0 ? '+' : '') + real + ')';
+    if (!won) {
+      T(top, W / 2, H / 2 - 285, 'Поражение', '60px', '#ff8a8a', true);
+      T(top, W / 2, H / 2 - 230, this.net ? 'Сетевой матч · 1 на 1' : 'Ваш король пал', '24px', '#dfe5ee');
+      if (killerKey && this.textures.exists(killerKey)) {
+        const im = this.add.image(W / 2, H / 2 - 135, killerKey);
+        im.setScale(110 / Math.max(im.width, im.height, 1));
+        top.add(im);
+      }
+      T(top, W / 2, H / 2 - 45, ended || 'Короля убил: ' + killer, '34px', '#ffd9a0', true);
+      T(top, W / 2, H / 2 + 25, eloTxt, '38px', '#ff8a8a', true);
+      T(
+        top,
+        W / 2,
+        H / 2 + 75,
+        cz
+          ? 'Секретный режим: ELO и жетоны не начисляются'
+          : real < 0
+            ? 'У вас отнимают ' + Math.abs(real) + ' ELO'
+            : this.challenger
+              ? 'Против босса ELO не отнимается'
+              : 'ELO на минимуме, больше отнять нельзя',
+        '30px',
+        '#ff8a8a',
+        true,
+      );
+      let yy = H / 2 + 120;
+      if (eloB !== 0) {
+        T(top, W / 2, yy, 'В том числе за ходы: ' + (eloB > 0 ? '+' : '') + eloB + ' ELO', '20px', '#c7ced9');
+        yy += 32;
+      }
+      if (gain + tokB > 0) {
+        T(top, W / 2, yy, 'Жетоны: +' + (gain + tokB) + '  (всего ' + tokens + ')', '22px', '#ffe08a', true);
+        yy += 34;
+      }
+      if (aiLine) {
+        T(top, W / 2, yy, aiLine, '20px', '#9ad7ff', true);
+      }
+      pInfo.setVisible(false);
+      pMoves.setVisible(false);
+    } else {
+      T(top, W / 2, H / 2 - 290, 'Победа!', '58px', '#f7e7c6', true);
+      const lines = [
+        [ended || 'Короля убил: ' + killer, '#ffd9a0'],
+        ['Твои фигуры: погибло ' + st.lost, '#ff9f9f'],
+        ['Убито вражеских фигур: ' + st.killed, '#9be3b0'],
+        [eloTxt, '#7be39a'],
+        ['Жетоны: +' + (gain + tokB) + '  (всего ' + tokens + ')', '#ffe08a'],
+      ];
+      if (cz) lines.push(['Секретный режим: ELO и жетоны не начисляются', '#e0a8ff']);
+      if (this.challenger) lines.push(['Босс ' + this.challenger.name + ' повержен!', '#ff9f9f']);
+      rewards.forEach((r) =>
+        lines.push([
+          r === 'tokens'
+            ? 'Все фигуры собраны: +5 жетонов за ELO'
+            : 'Новая фигура за ELO: ' + TYPES[r].name + ' (' + RARITY_NAMES[TYPES[r].rarity] + ')',
+          r === 'tokens' ? '#ffe08a' : '#8fd3ff',
+        ]),
+      );
+      if (aiLine) lines.push([aiLine, '#9ad7ff']);
+      lines.forEach((l, i) => T(pInfo, W / 2, H / 2 - 150 + i * 38, l[0], '26px', l[1], true));
+      const total = this.ratingTotal();
+      T(pMoves, W / 2, H / 2 - 160, 'Всего ходов: ' + total, '28px', '#f7e7c6', true);
+      const mx = Math.max(1, ...GRADE_ORDER.map((k) => this.ratings[k]));
+      GRADE_ORDER.slice()
+        .reverse()
+        .forEach((k, i) => {
+          const g = GRADES[k],
+            y = H / 2 - 118 + i * 34,
+            n = this.ratings[k];
+          pMoves.add(this.add.circle(W / 2 - 250, y, 16, g.col).setStrokeStyle(3, 0x14161c));
+          T(pMoves, W / 2 - 250, y, g.sym, g.sym.length > 1 ? '15px' : '20px', '#ffffff', true);
+          T(pMoves, W / 2 - 218, y, g.name, '24px', g.css, true, 0);
+          pMoves.add(this.add.rectangle(W / 2 + 60, y, 130, 10, 0x0f131c).setOrigin(0, 0.5));
+          if (n > 0)
+            pMoves.add(
+              this.add.rectangle(W / 2 + 60, y, Math.max(8, (130 * n) / mx), 10, g.col).setOrigin(0, 0.5),
+            );
+          T(pMoves, W / 2 + 230, y, String(n), '26px', '#f4f7fb', true);
+        });
+      T(
+        pMoves,
+        W / 2,
+        H / 2 + 160,
+        'Бонус за ходы: ELO ' + (eloB >= 0 ? '+' : '') + eloB + ', жетоны +' + tokB,
+        '24px',
+        eloB >= 0 ? '#7be39a' : '#ff8a8a',
+        true,
+      );
+      const tabs = [];
+      const setTab = (i) => {
+        pInfo.setVisible(i === 0);
+        pMoves.setVisible(i === 1);
+        tabs.forEach((t, k) => {
+          t.box.setFillStyle(k === i ? 0x3a5b8c : 0x2a3144);
+          t.box.setStrokeStyle(3, k === i ? 0x8fd3ff : 0x596a96);
+        });
+      };
+      [
+        ['Информация', W / 2 - 125],
+        ['Ходы', W / 2 + 125],
+      ].forEach((d, idx) => {
+        const box = this.add
+          .rectangle(d[1], H / 2 - 225, 230, 46, 0x2a3144)
+          .setStrokeStyle(3, 0x596a96)
+          .setDepth(122)
+          .setInteractive({ useHandCursor: true });
+        const txt = this.add
+          .text(d[1], H / 2 - 225, d[0], { fontFamily: 'Georgia, serif', fontSize: '24px', color: '#f4f7fb' })
+          .setOrigin(0.5)
+          .setDepth(123);
+        box.on('pointerdown', () => {
+          SFX.play('click');
+          setTab(idx);
+        });
+        tabs.push({ box, txt });
+        root.push(box, txt);
+      });
+      setTab(0);
+    }
+    if (rewards.length) this.time.delayedCall(700, () => SFX.play('reveal'));
+    root.forEach((o) => o.setAlpha(0));
+    this.tweens.add({ targets: root, alpha: 1, duration: 450 });
+    const b1 = makeButton(
+      this,
+      W / 2 - 190,
+      H / 2 + 295,
+      340,
+      64,
+      this.net ? 'Найти игру' : 'Играть снова',
+      () => (this.net ? goScene(this, 'lobby', { again: true }) : goScene(this, 'game')),
+      { fill: 0x2f6b45, stroke: 0x7be39a, size: '26px' },
+    );
+    const b2 = makeButton(this, W / 2 + 190, H / 2 + 295, 340, 64, 'В меню', () => goScene(this, 'lobby'), {
+      size: '26px',
+    });
+    [b1.box, b1.txt, b2.box, b2.txt].forEach((o) => o.setDepth(125));
+  }
+}
+if (cheatOn) toggleCheat();
+window.addEventListener('pagehide', () => {
+  if (cheatOn) toggleCheat();
+});
+window.addEventListener('beforeunload', () => {
+  if (cheatOn) toggleCheat();
+});
+const DPR = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+const gw = () => Math.round(window.innerWidth * DPR),
+  gh = () => Math.round(window.innerHeight * DPR);
+(() => {
+  const G = Phaser.GameObjects.GameObjectFactory.prototype,
+    o = G.text; // CanvasRenderer reads frame.source.resolution set by the constructor, not setResolution().
+  G.text = function (x, y, content, style) {
+    const resolution = Math.max(1, Math.min(3, Math.ceil(Math.min(gw() / W, gh() / H))));
+    return o.call(this, x, y, content, { ...style, resolution });
+  };
+})();
+try {
+  const TS = Phaser.Core && Phaser.Core.TimeStep;
+  if (TS) {
+    const _st = TS.prototype.step;
+    TS.prototype.step = function (t) {
+      try {
+        _st.call(this, t);
+      } catch (e) {
+        softErr(e);
+      }
+    };
+  }
+} catch (e) {}
+const game = new Phaser.Game({
+  type: Phaser.AUTO,
+  parent: 'game',
+  width: gw(),
+  height: gh(),
+  backgroundColor: '#141a28',
+  render: { antialias: true, roundPixels: false },
+  input: { activePointers: 3, touch: { capture: true } },
+  disableContextMenu: true,
+  scale: { mode: Phaser.Scale.NONE, width: gw(), height: gh(), zoom: 1 / DPR },
+  scene: [Boot, Lobby, Main],
+});
+let rzT = 0;
+function fitGame() {
+  try {
+    game.scale.setZoom(1 / DPR);
+    game.scale.resize(gw(), gh());
+  } catch (e) {}
+}
+['resize', 'orientationchange', 'fullscreenchange'].forEach((ev) =>
+  window.addEventListener(ev, () => {
+    fitGame();
+    clearTimeout(rzT);
+    rzT = setTimeout(fitGame, 250);
+  }),
+);
+const portraitMQ = window.matchMedia('(orientation: portrait) and (max-width: 900px)');
+function checkOrientation() {
+  try {
+    if (portraitMQ.matches) game.loop.sleep();
+    else game.loop.wake();
+  } catch (e) {}
+}
+if (portraitMQ.addEventListener) portraitMQ.addEventListener('change', checkOrientation);
+else if (portraitMQ.addListener) portraitMQ.addListener(checkOrientation);
+setTimeout(checkOrientation, 500);
