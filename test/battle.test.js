@@ -20,6 +20,7 @@ test('the 11 new figures are catalogued and their signature attacks run in the b
     assert.ok(ALL.includes(type), `${type} is in the collection`);
     assert.ok(TYPES[type].desc);
     assert.ok(TYPES[type].rarity >= 0);
+    assert.ok(TYPES[type].rarity <= 3, `${type} uses a reduced rarity tier`);
   }
 
   const battle = make(types.slice(0, 3));

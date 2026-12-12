@@ -819,8 +819,8 @@ const RAR_OF = {
   buffalo: 4,
   dknight: 5,
   amazon: 5,
-  chancellor: 4, archbishop: 4, alfil: 5, grasshopper: 4, dragonbishop: 5,
-  dabbaba: 4, alibaba: 4, ferz: 4, weasel: 3, berolina: 2, torpedo: 5,
+  chancellor: 2, archbishop: 2, alfil: 3, grasshopper: 2, dragonbishop: 3,
+  dabbaba: 2, alibaba: 2, ferz: 2, weasel: 2, berolina: 1, torpedo: 2,
 };
 Object.keys(RAR_OF).forEach((k) => {
   TYPES[k].rarity = RAR_OF[k];
