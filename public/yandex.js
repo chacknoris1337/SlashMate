@@ -2,7 +2,7 @@ let sdkPromise = null;
 let gameplayActive = false;
 let loadingSignalSent = false;
 
-export const YANDEX_ELO_LEADERBOARD = 'slashmate_elo';
+export const YANDEX_ELO_LEADERBOARD = 'slashmateelo';
 
 export function initYandex() {
   if (sdkPromise) return sdkPromise;
