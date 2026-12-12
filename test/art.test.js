@@ -6,7 +6,11 @@ test('all piece and weapon textures prepare without missing draw helpers', () =>
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const context = new Proxy({}, {
     get(target, key) {
-      if (!(key in target)) target[key] = () => {};
+      if (!(key in target)) {
+        target[key] = key === 'createLinearGradient' || key === 'createRadialGradient'
+          ? () => ({ addColorStop: () => {} })
+          : () => {};
+      }
       return target[key];
     },
   });
