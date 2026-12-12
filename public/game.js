@@ -52,6 +52,7 @@ import {
   PASS_XP_PER_LEVEL,
   PASS_CRYSTAL_COST,
   passLevel,
+  passRewardStatus,
   rollAstralReward,
 } from './economy.js';
 
@@ -2120,12 +2121,18 @@ class Lobby extends Phaser.Scene {
     const renderCard = (tierIndex, col, track, reward, y, cardH) => {
       const x = trackX[col],
         isPremium = track === 'p',
-        claimed = seasonPass.claims.includes(`${track}${tierIndex + 1}`),
-        unlocked = tierIndex + 1 <= level && (!isPremium || seasonPass.premium),
+        status = passRewardStatus(track, tierIndex, seasonPass),
+        claimed = status === 'claimed',
+        unlocked = status === 'claimable',
         color = isPremium ? 0x7d8791 : 0xc3ad82,
         darkColor = isPremium ? 0x303a47 : 0x4c4033,
         label = reward.kind === 'astral' ? 'АСТРАЛЬНЫЙ СУНДУК' : `+${reward.amount} ${reward.kind === 'crystals' ? 'КРИСТАЛЛОВ' : 'ЖЕТОНОВ'}`;
-      add(this.add.rectangle(x, y + cardH / 2, 190, cardH, darkColor).setStrokeStyle(5, 0x171b22));
+      const cardFrame = this.add
+        .rectangle(x, y + cardH / 2, 190, cardH, darkColor)
+        .setStrokeStyle(5, 0x171b22)
+        .setInteractive({ useHandCursor: true });
+      cardFrame.on('pointerdown', () => this.claimPassReward(track, tierIndex));
+      add(cardFrame);
       add(
         this.add
           .rectangle(x, y + cardH / 2 - 3, 180, cardH - 10, color)
@@ -2167,7 +2174,13 @@ class Lobby extends Phaser.Scene {
         y + cardH - 19,
         148,
         30,
-        claimed ? 'ПОЛУЧЕНО' : unlocked ? 'ЗАБРАТЬ' : isPremium && !seasonPass.premium ? 'ПРЕМИУМ' : 'ЗАКРЫТО',
+        status === 'claimed'
+          ? 'ПОЛУЧЕНО'
+          : status === 'claimable'
+            ? 'ЗАБРАТЬ'
+            : status === 'premium-locked'
+              ? 'ПРЕМИУМ'
+              : `НУЖЕН УР. ${tierIndex + 1}`,
         () => this.claimPassReward(track, tierIndex),
         {
           fill: claimed ? 0x49634c : unlocked ? 0x9b7847 : 0x3c3a36,
@@ -2214,18 +2227,19 @@ class Lobby extends Phaser.Scene {
     }
   }
   claimPassReward(track, index) {
-    const reward = PASS_REWARDS[track]?.[index],
-      key = `${track}${index + 1}`;
-    if (
-      !reward ||
-      index + 1 > passLevel(seasonPass.xp) ||
-      (track === "p" && !seasonPass.premium)
-    ) {
+    const reward = PASS_REWARDS[track === "p" ? "premium" : "free"]?.[index],
+      key = `${track}${index + 1}`,
+      status = passRewardStatus(track, index, seasonPass);
+    if (!reward || status === "missing") return;
+    if (status !== "claimable") {
+      this.passMessage =
+        status === "level-locked"
+          ? `Награда откроется на уровне ${index + 1}`
+          : status === "premium-locked"
+            ? "Сначала откройте премиальную дорожку"
+            : "Эта награда уже получена";
       SFX.play("deny");
-      return;
-    }
-    if (seasonPass.claims.includes(key)) {
-      SFX.play("deny");
+      this.show("pass");
       return;
     }
     seasonPass.claims.push(key);
