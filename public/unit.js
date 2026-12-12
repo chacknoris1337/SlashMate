@@ -1219,7 +1219,7 @@ export class Unit {
       return;
     }
     if (this.chargeSpeed === 0) this.chargeSpeed = this.cfg.speed * 0.5;
-    this.chargeSpeed = Math.min(this.cfg.speed * 2.1, this.chargeSpeed + (this.cfg.speed * dt) / 650);
+    this.chargeSpeed = Math.min(this.cfg.speed * 1.8, this.chargeSpeed + (this.cfg.speed * dt) / 800);
     if (t.d > CELL * 2.5 && t.d <= this.cfg.bowRange && this.bowCd <= 0) this.shootArrow(t);
     const dx = t.o.x - this.x,
       dy = t.o.y - this.y,
@@ -1232,7 +1232,7 @@ export class Unit {
 
     if (t.d <= this.cfg.range + this.radius(t)) {
       const k = this.chargeSpeed / (this.cfg.speed * 0.5),
-        dmg = Math.round(this.cfg.dmg * Math.min(2.2, k * 0.7));
+        dmg = Math.round(this.cfg.dmg * Math.min(1.65, k * 0.7));
       this.dealDamage(t, dmg, 0xff7b54, dmg >= 40);
       this.effect('ram');
       if (t.kind === 'unit') this.knockOf(t.o, this.cfg.knock);
