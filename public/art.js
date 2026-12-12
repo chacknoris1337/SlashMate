@@ -13,76 +13,162 @@ function makeCanvas(w, h, f) {
 }
 
 function drawNewPiece(x, type, fill, line) {
-  x.fillStyle = fill;
-  x.strokeStyle = line;
-  x.lineWidth = 6;
-  const shape = (path) => { x.beginPath(); path(); x.closePath(); x.fill(); x.stroke(); };
+  const light = fill === '#ffffff';
+  const metal = light ? '#fff2d5' : '#252d3d';
+  const metalMid = light ? '#dfd2b4' : '#414d60';
+  const metalDark = light ? '#b4a27e' : '#111722';
+  const shine = light ? '#ffffff' : '#8999ad';
+  const gold = light ? '#c58b32' : '#f0bf57';
+  const goldHi = light ? '#f6d884' : '#ffe6a0';
+  const red = light ? '#bf4950' : '#ec7477';
+  const blue = light ? '#4d7fa2' : '#81c9ef';
+  const grad = (top, bottom, y1 = 22, y2 = 174) => {
+    const g = x.createLinearGradient(42, y1, 138, y2);
+    g.addColorStop(0, top); g.addColorStop(0.52, metal); g.addColorStop(1, bottom);
+    return g;
+  };
+  const path = (draw, color = grad(metal, metalDark), width = 5) => {
+    x.beginPath(); draw(); x.closePath(); x.fillStyle = color; x.strokeStyle = line; x.lineWidth = width; x.fill(); x.stroke();
+  };
+  const stroke = (draw, color = gold, width = 4) => {
+    x.beginPath(); draw(); x.strokeStyle = color; x.lineWidth = width; x.lineCap = 'round'; x.lineJoin = 'round'; x.stroke();
+  };
+  const gem = (cx, cy, r, color = gold) => {
+    path(() => { x.moveTo(cx, cy-r); x.quadraticCurveTo(cx+r*.15, cy-r*.2, cx+r, cy); x.quadraticCurveTo(cx+r*.15, cy+r*.2, cx, cy+r); x.quadraticCurveTo(cx-r*.15, cy+r*.2, cx-r, cy); x.quadraticCurveTo(cx-r*.15, cy-r*.2, cx, cy-r); }, color, 2.5);
+    x.beginPath(); x.arc(cx-r*.22, cy-r*.28, Math.max(1.5,r*.16), 0, Math.PI*2); x.fillStyle=goldHi; x.fill();
+  };
+  const eye = (cx, cy, r = 4) => {
+    x.beginPath(); x.ellipse(cx,cy,r*1.35,r,0,0,Math.PI*2); x.fillStyle=line; x.fill();
+    x.beginPath(); x.arc(cx-r*.25,cy-r*.25,Math.max(1,r*.25),0,Math.PI*2); x.fillStyle=goldHi; x.fill();
+  };
   const base = () => {
-    x.beginPath(); x.roundRect(54, 140, 72, 13, 6); x.fill(); x.stroke();
-    x.beginPath(); x.roundRect(38, 154, 104, 25, 12); x.fill(); x.stroke();
+    x.beginPath(); x.ellipse(90, 164, 58, 7, 0, 0, Math.PI*2); x.fillStyle='rgba(0,0,0,.16)'; x.fill();
+    path(() => { x.moveTo(48,139); x.quadraticCurveTo(50,135,61,135); x.lineTo(119,135); x.quadraticCurveTo(131,135,133,139); x.lineTo(143,154); x.quadraticCurveTo(147,160,141,163); x.quadraticCurveTo(137,166,126,166); x.lineTo(54,166); x.quadraticCurveTo(43,166,39,162); x.quadraticCurveTo(35,159,39,153); }, grad(metal, metalDark, 136, 166), 4.5);
+    stroke(() => { x.moveTo(49,145); x.quadraticCurveTo(90,137,132,145); }, shine, 2.5);
+    path(() => { x.moveTo(41,163); x.quadraticCurveTo(90,158,141,163); x.lineTo(140,174); x.quadraticCurveTo(90,178,42,174); }, grad(metalMid, metalDark, 162, 177), 4.5);
+    stroke(() => { x.moveTo(50,169); x.quadraticCurveTo(90,172,132,169); }, gold, 2.5);
+    gem(90,157,5,gold);
   };
-  const gun = (y = 87) => {
-    x.beginPath(); x.roundRect(66, y, 84, 13, 5); x.fill(); x.stroke();
-    x.beginPath(); x.roundRect(126, y - 5, 40, 8, 3); x.fill(); x.stroke();
-    x.beginPath(); x.roundRect(82, y + 10, 13, 17, 4); x.fill(); x.stroke();
-    x.beginPath(); x.roundRect(92, y + 20, 20, 5, 2); x.fill(); x.stroke();
+  const collar = (y=126) => {
+    x.beginPath(); x.ellipse(90,y,34,8,0,0,Math.PI*2); x.fillStyle=metalDark; x.fill();
+    x.beginPath(); x.ellipse(90,y-1,32,6,0,0,Math.PI*2); x.strokeStyle=gold; x.lineWidth=3; x.stroke();
   };
+  const torso = (kind='robe') => {
+    if (kind==='armor') path(() => { x.moveTo(66,126); x.quadraticCurveTo(62,103,66,79); x.quadraticCurveTo(71,65,90,65); x.quadraticCurveTo(109,65,114,79); x.quadraticCurveTo(118,103,114,126); x.quadraticCurveTo(90,135,66,126); });
+    else path(() => { x.moveTo(63,127); x.quadraticCurveTo(72,112,72,91); x.quadraticCurveTo(72,76,90,73); x.quadraticCurveTo(108,76,108,91); x.quadraticCurveTo(108,112,117,127); x.quadraticCurveTo(90,137,63,127); });
+    stroke(() => { x.moveTo(72,119); x.quadraticCurveTo(90,125,108,119); }, shine, 2.2);
+    collar(128);
+  };
+  const medallion = (cy=99, r=11, color=gold) => {
+    x.beginPath(); x.arc(90,cy,r+3,0,Math.PI*2); x.fillStyle=metalDark; x.fill(); x.strokeStyle=gold; x.lineWidth=2.5; x.fill(); x.stroke();
+    gem(90,cy,r,color);
+  };
+  const crown = (cy=53, scale=1) => {
+    x.save(); x.translate(90,cy); x.scale(scale,scale); x.translate(-90,-cy);
+    path(() => { x.moveTo(66,51); x.lineTo(61,27); x.quadraticCurveTo(60,23,64,25); x.lineTo(77,37); x.lineTo(87,16); x.quadraticCurveTo(90,11,93,16); x.lineTo(103,37); x.lineTo(116,25); x.quadraticCurveTo(120,23,119,28); x.lineTo(114,51); x.quadraticCurveTo(90,58,66,51); }, grad(goldHi,gold,20,54), 4);
+    stroke(() => { x.moveTo(68,47); x.quadraticCurveTo(90,52,112,47); }, shine, 2);
+    gem(90,34,5,red); x.restore();
+  };
+  const face = (cy=66, r=20) => {
+    x.beginPath(); x.ellipse(90,cy,r,r*1.04,0,0,Math.PI*2); x.fillStyle=grad(metal,metalDark,cy-r,cy+r); x.strokeStyle=line; x.lineWidth=4.5; x.fill(); x.stroke();
+    eye(83,cy,2.5); eye(97,cy,2.5);
+    stroke(() => { x.moveTo(85,cy+8); x.quadraticCurveTo(90,cy+11,95,cy+8); }, gold, 2);
+  };
+
   if (type === 'chancellor') {
-    shape(() => { x.moveTo(60, 139); x.lineTo(48, 81); x.lineTo(72, 87); x.lineTo(78, 57); x.lineTo(90, 74); x.lineTo(104, 52); x.lineTo(116, 84); x.lineTo(140, 76); x.lineTo(126, 139); });
-    x.beginPath(); x.arc(98, 41, 20, 0, Math.PI * 2); x.fill(); x.stroke();
-    gun(91); base();
+    torso('armor');
+    path(() => { x.moveTo(65,84); x.quadraticCurveTo(59,62,69,47); x.quadraticCurveTo(76,36,90,37); x.quadraticCurveTo(106,36,112,49); x.lineTo(116,82); x.quadraticCurveTo(90,92,65,84); }, grad(metal,metalDark,36,88));
+    path(() => { x.moveTo(69,51); x.lineTo(72,34); x.lineTo(83,42); x.lineTo(90,24); x.lineTo(98,42); x.lineTo(109,34); x.lineTo(111,53); }, grad(goldHi,gold,24,54), 4);
+    gem(90,43,5,red); face(64,14); // face overlays the helmet opening
+    path(() => { x.moveTo(94,91); x.lineTo(147,80); x.quadraticCurveTo(153,79,155,84); x.lineTo(155,91); x.lineTo(109,104); x.lineTo(107,117); x.lineTo(98,117); x.lineTo(99,103); }, grad(metalMid,metalDark,80,115), 4);
+    x.beginPath(); x.roundRect(141,76,19,8,3); x.fillStyle=gold; x.fill(); x.strokeStyle=line; x.lineWidth=3; x.fill(); x.stroke();
+    stroke(() => { x.moveTo(109,88); x.lineTo(138,82); }, shine, 2); medallion(107,6,red); base();
   } else if (type === 'archbishop') {
-    shape(() => { x.moveTo(58, 139); x.lineTo(72, 98); x.lineTo(72, 60); x.lineTo(84, 60); x.lineTo(98, 39); x.lineTo(112, 60); x.lineTo(124, 60); x.lineTo(124, 98); x.lineTo(138, 139); });
-    x.beginPath(); x.arc(98, 33, 7, 0, Math.PI * 2); x.fill();
-    gun(104); base();
+    torso('robe');
+    path(() => { x.moveTo(70,79); x.quadraticCurveTo(69,51,75,35); x.lineTo(90,15); x.lineTo(105,35); x.quadraticCurveTo(111,52,110,79); x.quadraticCurveTo(90,88,70,79); }, grad(metal,metalDark,16,82));
+    stroke(() => { x.moveTo(90,20); x.lineTo(90,76); }, gold, 3); gem(90,45,8,blue);
+    path(() => { x.moveTo(60,93); x.lineTo(139,78); x.quadraticCurveTo(144,77,146,82); x.lineTo(147,88); x.lineTo(68,104); }, grad(metalMid,metalDark,78,104), 4);
+    x.beginPath(); x.moveTo(144,79); x.lineTo(160,76); x.lineTo(158,82); x.lineTo(146,85); x.fillStyle=shine; x.fill(); x.strokeStyle=line; x.lineWidth=2; x.stroke();
+    stroke(() => { x.moveTo(72,95); x.lineTo(134,83); }, goldHi, 2); collar(124); base();
   } else if (type === 'alfil') {
-    shape(() => { x.moveTo(54, 139); x.bezierCurveTo(45, 107, 51, 72, 72, 56); x.bezierCurveTo(75, 29, 111, 24, 128, 48); x.bezierCurveTo(143, 72, 132, 112, 126, 139); });
-    x.beginPath(); x.ellipse(67, 77, 28, 35, -0.25, 0, Math.PI * 2); x.fill(); x.stroke();
-    x.beginPath(); x.moveTo(117, 65); x.bezierCurveTo(156, 67, 157, 103, 135, 119); x.lineTo(128, 126); x.stroke();
-    x.beginPath(); x.arc(106, 58, 4, 0, Math.PI * 2); x.fill(); base();
+    path(() => { x.moveTo(65,131); x.quadraticCurveTo(60,113,63,96); x.lineTo(71,83); x.quadraticCurveTo(58,76,58,61); x.quadraticCurveTo(60,42,77,39); x.quadraticCurveTo(90,34,103,39); x.quadraticCurveTo(124,42,126,61); x.quadraticCurveTo(126,75,113,83); x.quadraticCurveTo(121,105,116,131); x.quadraticCurveTo(90,140,65,131); });
+    path(() => { x.moveTo(67,66); x.quadraticCurveTo(39,55,45,86); x.quadraticCurveTo(50,105,70,105); x.lineTo(78,85); }, grad(metalMid,metalDark,46,107), 4);
+    path(() => { x.moveTo(113,66); x.quadraticCurveTo(141,55,135,86); x.quadraticCurveTo(130,105,110,105); x.lineTo(102,85); }, grad(metalMid,metalDark,46,107), 4);
+    face(61,17);
+    stroke(() => { x.moveTo(69,77); x.quadraticCurveTo(82,86,94,78); }, gold, 3);
+    path(() => { x.moveTo(102,73); x.bezierCurveTo(122,82,119,102,108,110); x.bezierCurveTo(98,118,104,126,115,122); x.lineTo(121,116); x.bezierCurveTo(129,135,111,142,99,132); x.bezierCurveTo(87,121,99,109,101,99); x.quadraticCurveTo(103,84,92,79); }, grad(metal,metalDark,72,138), 4.5);
+    stroke(() => { x.moveTo(110,122); x.quadraticCurveTo(117,126,121,120); }, goldHi, 2.5); base();
   } else if (type === 'grasshopper') {
-    shape(() => { x.moveTo(43, 115); x.bezierCurveTo(56, 82, 98, 64, 137, 77); x.lineTo(154, 88); x.lineTo(136, 101); x.bezierCurveTo(108, 105, 88, 124, 60, 132); });
-    x.beginPath(); x.arc(45, 96, 18, 0, Math.PI * 2); x.fill(); x.stroke();
-    x.fillStyle = line; x.beginPath(); x.arc(40, 94, 4, 0, Math.PI * 2); x.fill(); x.fillStyle = fill;
-    x.lineWidth = 4; x.beginPath(); x.moveTo(33, 80); x.quadraticCurveTo(25, 52, 51, 39); x.moveTo(38, 80); x.quadraticCurveTo(39, 55, 58, 49); x.stroke(); x.lineWidth = 6;
-    x.beginPath(); x.moveTo(78, 112); x.lineTo(94, 147); x.lineTo(120, 143); x.moveTo(103, 103); x.lineTo(119, 132); x.lineTo(142, 131); x.stroke();
-    base();
+    path(() => { x.moveTo(57,106); x.quadraticCurveTo(63,78,91,77); x.quadraticCurveTo(121,75,135,90); x.lineTo(151,91); x.lineTo(136,101); x.quadraticCurveTo(114,103,99,119); x.lineTo(72,127); x.closePath(); }, grad('#c9d99a',metalDark,76,132));
+    path(() => { x.moveTo(56,91); x.quadraticCurveTo(49,76,59,61); x.quadraticCurveTo(70,47,86,55); x.quadraticCurveTo(96,65,89,86); x.quadraticCurveTo(78,102,56,91); }, grad('#d6e5a6',metalMid,48,99));
+    x.beginPath(); x.ellipse(71,72,4,6,-.25,0,Math.PI*2); x.fillStyle=line; x.fill(); x.beginPath(); x.arc(70,70,1.5,0,Math.PI*2); x.fillStyle=goldHi; x.fill();
+    path(() => { x.moveTo(91,79); x.quadraticCurveTo(97,50,112,42); x.quadraticCurveTo(126,58,122,85); }, grad(metal,metalMid,40,88), 3);
+    stroke(() => { x.moveTo(57,60); x.quadraticCurveTo(46,38,61,28); x.moveTo(65,56); x.quadraticCurveTo(66,35,80,31); }, gold, 3);
+    stroke(() => { x.moveTo(79,110); x.lineTo(70,139); x.lineTo(57,145); x.moveTo(91,111); x.lineTo(94,141); x.lineTo(111,145); x.moveTo(109,102); x.lineTo(125,128); x.lineTo(142,130); }, metalDark, 5);
+    stroke(() => { x.moveTo(83,113); x.lineTo(77,137); x.moveTo(99,110); x.lineTo(105,136); }, gold, 2); base();
   } else if (type === 'dragonbishop') {
-    shape(() => { x.moveTo(55, 140); x.lineTo(64, 92); x.lineTo(85, 82); x.lineTo(90, 48); x.lineTo(111, 38); x.lineTo(126, 52); x.lineTo(116, 74); x.lineTo(138, 87); x.lineTo(132, 140); });
-    shape(() => { x.moveTo(66, 86); x.lineTo(32, 53); x.lineTo(39, 104); x.lineTo(21, 97); x.lineTo(47, 133); x.lineTo(73, 120); });
-    shape(() => { x.moveTo(122, 84); x.lineTo(155, 52); x.lineTo(148, 104); x.lineTo(166, 96); x.lineTo(143, 133); x.lineTo(116, 120); });
-    x.beginPath(); x.arc(115, 49, 3, 0, Math.PI * 2); x.fillStyle = line; x.fill(); x.fillStyle = fill; base();
+    torso('armor');
+    path(() => { x.moveTo(73,81); x.quadraticCurveTo(60,65,70,47); x.lineTo(96,32); x.lineTo(119,44); x.lineTo(113,62); x.lineTo(128,74); x.lineTo(112,90); }, grad(red,metalDark,32,95));
+    path(() => { x.moveTo(71,83); x.lineTo(35,47); x.lineTo(47,92); x.lineTo(25,84); x.lineTo(49,120); x.lineTo(77,111); }, grad(goldHi,red,42,120));
+    path(() => { x.moveTo(111,83); x.lineTo(148,47); x.lineTo(137,92); x.lineTo(159,84); x.lineTo(135,120); x.lineTo(106,111); }, grad(goldHi,red,42,120));
+    path(() => { x.moveTo(96,44); x.lineTo(105,26); x.lineTo(122,35); x.lineTo(131,48); x.lineTo(119,60); x.lineTo(105,56); }, grad(metal,metalDark,25,62));
+    eye(120,43,3); path(() => { x.moveTo(130,48); x.lineTo(146,54); x.lineTo(130,58); }, goldHi, 2.5);
+    stroke(() => { x.moveTo(43,57); x.lineTo(65,94); x.moveTo(151,57); x.lineTo(129,94); }, gold, 2.5);
+    for (let i=0;i<3;i++) { path(() => { x.moveTo(90+i*8,111); x.lineTo(96+i*8,122); x.lineTo(101+i*8,111); }, gold, 2); }
+    gem(88,88,7,red); base();
   } else if (type === 'dabbaba') {
-    x.beginPath(); x.roundRect(45, 112, 106, 28, 8); x.fill(); x.stroke();
-    x.beginPath(); x.moveTo(56, 112); x.lineTo(66, 76); x.lineTo(130, 76); x.lineTo(140, 112); x.closePath(); x.fill(); x.stroke();
-    x.beginPath(); x.moveTo(55, 124); x.lineTo(140, 124); x.stroke(); base();
+    path(() => { x.moveTo(61,84); x.quadraticCurveTo(62,69,76,68); x.lineTo(104,68); x.quadraticCurveTo(118,69,119,84); x.lineTo(127,118); x.quadraticCurveTo(126,132,112,134); x.lineTo(68,134); x.quadraticCurveTo(54,132,53,118); }, grad(metal,metalDark,66,135));
+    path(() => { x.moveTo(65,77); x.lineTo(46,73); x.lineTo(24,78); x.lineTo(24,91); x.lineTo(62,98); }, grad(metalMid,metalDark,73,98), 4);
+    path(() => { x.moveTo(115,77); x.lineTo(134,73); x.lineTo(156,78); x.lineTo(156,91); x.lineTo(118,98); }, grad(metalMid,metalDark,73,98), 4);
+    path(() => { x.moveTo(68,72); x.quadraticCurveTo(90,58,112,72); x.lineTo(116,95); x.lineTo(64,95); }, grad(goldHi,gold,58,95), 4);
+    medallion(107,12,blue);
+    path(() => { x.moveTo(57,124); x.lineTo(123,124); x.lineTo(132,139); x.lineTo(49,139); }, grad(metalMid,metalDark,124,141), 4);
+    for (let i=0;i<4;i++) { x.beginPath(); x.arc(70+i*14,130,2,0,Math.PI*2); x.fillStyle=goldHi; x.fill(); }
+    base();
   } else if (type === 'alibaba') {
-    shape(() => { x.moveTo(61, 139); x.lineTo(70, 94); x.lineTo(84, 80); x.lineTo(112, 80); x.lineTo(126, 94); x.lineTo(135, 139); });
-    x.beginPath(); x.ellipse(98, 58, 28, 24, 0, 0, Math.PI * 2); x.fill(); x.stroke();
-    x.beginPath(); x.moveTo(70, 55); x.quadraticCurveTo(91, 12, 126, 46); x.lineTo(117, 50); x.lineTo(132, 61); x.lineTo(109, 66); x.stroke();
-    x.beginPath(); x.moveTo(140, 40); x.lineTo(151, 140); x.stroke();
-    x.beginPath(); x.arc(140, 39, 10, 0, Math.PI * 2); x.fill(); x.stroke(); base();
+    torso('robe');
+    path(() => { x.moveTo(66,65); x.quadraticCurveTo(63,40,79,31); x.quadraticCurveTo(95,22,111,34); x.quadraticCurveTo(120,42,114,58); x.quadraticCurveTo(104,69,90,70); }, grad(metalMid,metalDark,26,74));
+    path(() => { x.moveTo(67,48); x.quadraticCurveTo(72,17,98,18); x.quadraticCurveTo(117,19,122,38); x.lineTo(111,44); x.lineTo(98,36); x.lineTo(85,46); x.lineTo(73,42); }, grad(goldHi,gold,18,49), 4);
+    gem(90,31,6,blue); face(62,13);
+    stroke(() => { x.moveTo(66,82); x.quadraticCurveTo(90,91,114,82); }, gold, 3);
+    stroke(() => { x.moveTo(126,26); x.lineTo(138,151); }, metalDark, 7);
+    stroke(() => { x.moveTo(127,27); x.lineTo(139,151); }, gold, 3);
+    path(() => { x.moveTo(118,30); x.lineTo(126,17); x.lineTo(135,29); x.lineTo(128,38); }, grad(goldHi,gold,17,38), 3);
+    x.beginPath(); x.arc(126,29,3,0,Math.PI*2); x.fillStyle=blue; x.fill(); base();
   } else if (type === 'ferz') {
-    shape(() => { x.moveTo(58, 139); x.lineTo(65, 84); x.lineTo(77, 65); x.lineTo(89, 81); x.lineTo(99, 55); x.lineTo(109, 81); x.lineTo(122, 65); x.lineTo(133, 84); x.lineTo(140, 139); });
-    x.beginPath(); x.arc(99, 45, 18, 0, Math.PI * 2); x.fill(); x.stroke();
-    gun(99); base();
+    torso('armor'); crown(44,.9); face(74,15);
+    path(() => { x.moveTo(103,99); x.lineTo(139,92); x.quadraticCurveTo(143,91,145,96); x.lineTo(144,104); x.lineTo(116,110); x.lineTo(113,123); x.lineTo(106,122); x.lineTo(107,108); }, grad(metalMid,metalDark,91,124), 3.5);
+    x.beginPath(); x.roundRect(137,90,19,8,3); x.fillStyle=gold; x.fill(); x.strokeStyle=line; x.lineWidth=2.5; x.fill(); x.stroke();
+    stroke(() => { x.moveTo(116,99); x.lineTo(135,95); }, shine, 2); medallion(113,6,red); base();
   } else if (type === 'weasel') {
-    shape(() => { x.moveTo(55, 139); x.lineTo(61, 103); x.lineTo(79, 88); x.lineTo(72, 57); x.lineTo(96, 34); x.lineTo(121, 49); x.lineTo(137, 72); x.lineTo(124, 95); x.lineTo(137, 139); });
-    x.beginPath(); x.moveTo(81, 53); x.lineTo(74, 31); x.lineTo(94, 43); x.moveTo(112, 48); x.lineTo(132, 34); x.lineTo(125, 61); x.stroke();
-    x.beginPath(); x.arc(111, 62, 4, 0, Math.PI * 2); x.fillStyle = line; x.fill(); x.fillStyle = fill;
-    x.beginPath(); x.arc(146, 91, 14, 0, Math.PI * 2); x.fill(); x.stroke();
-    x.beginPath(); x.arc(146, 91, 5, 0, Math.PI * 2); x.stroke(); base();
+    path(() => { x.moveTo(60,131); x.quadraticCurveTo(56,112,65,95); x.lineTo(69,74); x.quadraticCurveTo(63,55,77,43); x.lineTo(80,25); x.lineTo(94,39); x.quadraticCurveTo(105,32,115,43); x.lineTo(132,32); x.lineTo(128,57); x.quadraticCurveTo(140,73,127,91); x.quadraticCurveTo(126,111,119,131); }, grad(metal,metalDark,24,134));
+    path(() => { x.moveTo(68,55); x.lineTo(73,29); x.lineTo(91,45); x.quadraticCurveTo(80,47,77,62); }, grad(red,metalMid,29,63), 3.5);
+    path(() => { x.moveTo(111,44); x.lineTo(130,29); x.lineTo(127,60); x.quadraticCurveTo(120,48,111,50); }, grad(red,metalMid,29,63), 3.5);
+    x.beginPath(); x.ellipse(98,72,24,18,0,0,Math.PI*2); x.fillStyle=metal; x.fill(); x.strokeStyle=line; x.lineWidth=3.5; x.stroke();
+    eye(88,68,3); eye(108,68,3);
+    path(() => { x.moveTo(93,77); x.quadraticCurveTo(98,73,103,77); x.quadraticCurveTo(101,84,98,84); }, gold, 2);
+    stroke(() => { x.moveTo(98,83); x.quadraticCurveTo(91,91,84,86); x.moveTo(98,83); x.quadraticCurveTo(105,91,112,86); }, shine, 2.5);
+    stroke(() => { x.moveTo(69,104); x.quadraticCurveTo(90,112,121,103); }, gold, 3);
+    path(() => { x.moveTo(117,108); x.quadraticCurveTo(145,91,153,103); x.quadraticCurveTo(160,115,145,122); x.quadraticCurveTo(133,128,120,119); }, grad(metalMid,metalDark,91,126), 4);
+    x.beginPath(); x.arc(145,108,5,0,Math.PI*2); x.strokeStyle=gold; x.lineWidth=2; x.stroke(); base();
   } else if (type === 'berolina') {
-    shape(() => { x.moveTo(62, 139); x.bezierCurveTo(73, 112, 78, 92, 78, 72); x.bezierCurveTo(55, 42, 80, 15, 101, 23); x.bezierCurveTo(124, 31, 123, 56, 106, 73); x.bezierCurveTo(106, 96, 117, 119, 132, 139); });
-    x.beginPath(); x.moveTo(78, 54); x.quadraticCurveTo(66, 24, 83, 12); x.lineTo(99, 21); x.stroke();
-    x.beginPath(); x.moveTo(102, 101); x.lineTo(142, 111); x.lineTo(132, 121); x.stroke(); base();
+    torso('robe');
+    x.beginPath(); x.ellipse(90,54,21,22,0,0,Math.PI*2); x.fillStyle=grad(metal,metalDark,31,77); x.fill(); x.strokeStyle=line; x.lineWidth=4.5; x.stroke();
+    path(() => { x.moveTo(75,49); x.quadraticCurveTo(69,20,86,15); x.quadraticCurveTo(105,12,111,35); x.lineTo(103,33); x.lineTo(91,23); x.lineTo(82,43); }, grad(goldHi,gold,15,50), 3.5);
+    gem(91,43,5,blue);
+    stroke(() => { x.moveTo(72,93); x.quadraticCurveTo(90,102,108,93); }, gold, 3);
+    path(() => { x.moveTo(106,96); x.lineTo(147,104); x.lineTo(129,112); x.lineTo(143,119); x.lineTo(107,111); }, grad(metalMid,metalDark,96,119), 3.5);
+    stroke(() => { x.moveTo(126,105); x.lineTo(139,108); }, goldHi, 2.5); base();
   } else if (type === 'torpedo') {
-    x.save(); x.translate(99, 89); x.rotate(-0.35);
-    x.beginPath(); x.moveTo(-23, 32); x.lineTo(-20, -26); x.quadraticCurveTo(0, -58, 20, -26); x.lineTo(23, 32); x.closePath(); x.fill(); x.stroke();
-    x.beginPath(); x.moveTo(-18, 16); x.lineTo(-42, 38); x.lineTo(-17, 34); x.moveTo(18, 16); x.lineTo(42, 38); x.lineTo(17, 34); x.stroke();
-    x.beginPath(); x.arc(0, -14, 8, 0, Math.PI * 2); x.stroke();
+    x.save(); x.translate(90,87); x.rotate(-.22);
+    path(() => { x.moveTo(-20,29); x.lineTo(-17,-28); x.quadraticCurveTo(-14,-46,0,-55); x.quadraticCurveTo(14,-46,17,-28); x.lineTo(20,29); x.quadraticCurveTo(0,37,-20,29); }, grad(metal,metalDark,-55,34), 4.5);
+    path(() => { x.moveTo(-15,-5); x.quadraticCurveTo(0,-14,15,-5); x.lineTo(17,9); x.quadraticCurveTo(0,16,-17,9); }, grad(red,metalMid,-14,16), 3);
+    path(() => { x.moveTo(-16,13); x.lineTo(-40,36); x.lineTo(-16,31); }, grad(goldHi,gold,12,36), 3.5);
+    path(() => { x.moveTo(16,13); x.lineTo(40,36); x.lineTo(16,31); }, grad(goldHi,gold,12,36), 3.5);
+    stroke(() => { x.moveTo(0,-45); x.lineTo(0,25); }, shine, 2.2);
+    x.beginPath(); x.arc(0,-23,5,0,Math.PI*2); x.fillStyle=blue; x.fill(); x.strokeStyle=line; x.lineWidth=2; x.stroke();
     x.restore();
-    x.beginPath(); x.moveTo(91, 126); x.lineTo(98, 151); x.lineTo(105, 126); x.fill(); x.stroke(); base();
+    path(() => { x.moveTo(84,122); x.lineTo(90,143); x.lineTo(96,122); }, grad(red,gold,122,143), 3); base();
   }
 }
 function drawPiece(x, type, fill, line) {
