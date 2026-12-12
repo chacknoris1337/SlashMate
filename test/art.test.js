@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { prepareArt } from '../public/art.js';
+
+test('new pieces follow the shared monochrome fill-and-outline style', async () => {
+  const source = await readFile(new URL('../public/art.js', import.meta.url), 'utf8');
+  const start = source.indexOf('function drawNewPiece(');
+  const end = source.indexOf('function drawPiece(', start);
+  assert.ok(start >= 0 && end > start);
+  const newPieceArt = source.slice(start, end);
+  assert.doesNotMatch(newPieceArt, /#[0-9a-f]{3,8}|rgba?\s*\(|createLinearGradient/i);
+});
 
 test('all piece and weapon textures prepare without missing draw helpers', () => {
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
