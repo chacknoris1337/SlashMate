@@ -12,6 +12,17 @@ test('new pieces follow the shared monochrome fill-and-outline style', async () 
   assert.doesNotMatch(newPieceArt, /#[0-9a-f]{3,8}|rgba?\s*\(|createLinearGradient/i);
 });
 
+test('weapon-equipped new figures keep their weapons out of the piece silhouettes', async () => {
+  const source = await readFile(new URL('../public/art.js', import.meta.url), 'utf8');
+  for (const type of ['chancellor', 'archbishop', 'alibaba', 'ferz', 'weasel', 'berolina']) {
+    const start = source.indexOf(`type === '${type}'`);
+    assert.ok(start >= 0, `${type} has a dedicated drawing branch`);
+    const next = source.indexOf(" else if (type === '", start);
+    const branch = source.slice(start, next < 0 ? source.indexOf('\n  }', start) : next);
+    assert.doesNotMatch(branch, /\bstroke\s*\(/, `${type} artwork should not draw a held weapon`);
+  }
+});
+
 test('all piece and weapon textures prepare without missing draw helpers', () => {
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   const context = new Proxy({}, {
