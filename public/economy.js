@@ -8,7 +8,6 @@ const tier = (level, kind, amount) => ({ level, kind, amount });
 export const PASS_REWARDS = {
   free: Array.from({ length: PASS_MAX_LEVEL }, (_, index) => {
     const level = index + 1;
-    if (level === PASS_MAX_LEVEL) return tier(level, "piece", "amazon");
     if (level % 15 === 0) return tier(level, "astral", 1);
     if (level % 3 === 1) return tier(level, "tokens", 10 + Math.floor(level / 10) * 2);
     if (level % 3 === 2) return tier(level, "crystals", 2 + Math.floor(level / 15));
@@ -16,6 +15,7 @@ export const PASS_REWARDS = {
   }),
   premium: Array.from({ length: PASS_MAX_LEVEL }, (_, index) => {
     const level = index + 1;
+    if (level === PASS_MAX_LEVEL) return tier(level, "piece", "amazon");
     if (level % 10 === 0) return tier(level, "astral", 1);
     if (level % 2 === 1) return tier(level, "crystals", 4 + Math.floor(level / 12));
     return tier(level, "tokens", 15 + Math.floor(level / 4) * 2);
