@@ -246,35 +246,42 @@ function drawPiece(x, type, fill, line) {
   if (type === 'knight' || type === 'jumper') {
     if (type === 'jumper') {
       x.beginPath();
-      x.moveTo(62, 104);
-      x.lineTo(20, 66);
-      x.lineTo(36, 100);
-      x.lineTo(12, 98);
-      x.lineTo(40, 128);
-      x.lineTo(62, 124);
-      x.closePath();
+      x.moveTo(113, 52); x.lineTo(148, 34); x.lineTo(132, 60); x.lineTo(160, 56);
+      x.lineTo(135, 80); x.lineTo(158, 91); x.lineTo(128, 96); x.closePath();
       fs();
     }
     x.beginPath();
-    x.moveTo(52, 150);
-    x.bezierCurveTo(50, 122, 56, 98, 64, 80);
-    x.bezierCurveTo(52, 70, 50, 50, 60, 38);
-    x.lineTo(64, 20);
-    x.lineTo(78, 32);
-    x.bezierCurveTo(100, 18, 128, 38, 140, 76);
-    x.bezierCurveTo(144, 88, 136, 98, 126, 97);
-    x.bezierCurveTo(116, 96, 108, 94, 100, 102);
-    x.bezierCurveTo(112, 114, 122, 130, 130, 150);
+    x.moveTo(53, 146);
+    x.quadraticCurveTo(59, 119, 78, 99);
+    x.quadraticCurveTo(87, 90, 86, 81);
+    x.lineTo(64, 76);
+    x.quadraticCurveTo(53, 73, 47, 66);
+    x.lineTo(35, 61);
+    x.quadraticCurveTo(47, 55, 61, 57);
+    x.lineTo(64, 39);
+    x.lineTo(78, 51);
+    x.quadraticCurveTo(88, 43, 99, 48);
+    x.lineTo(108, 34);
+    x.lineTo(114, 52);
+    x.quadraticCurveTo(129, 57, 132, 73);
+    x.lineTo(145, 81);
+    x.lineTo(133, 91);
+    x.quadraticCurveTo(123, 95, 114, 88);
+    x.quadraticCurveTo(108, 102, 119, 116);
+    x.quadraticCurveTo(132, 128, 137, 146);
     x.closePath();
     fs();
     x.fillStyle = line;
-    x.beginPath();
-    x.arc(100, 50, 5, 0, Math.PI * 2);
-    x.fill();
-    x.beginPath();
-    x.arc(130, 82, 3, 0, Math.PI * 2);
-    x.fill();
+    x.beginPath(); x.ellipse(57, 65, 2.8, 2.2, 0, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.arc(121, 68, 3.5, 0, Math.PI * 2); x.fill();
     x.fillStyle = fill;
+    if (type === 'jumper') {
+      x.lineWidth = 3;
+      x.beginPath(); x.moveTo(73, 91); x.quadraticCurveTo(91, 103, 108, 90); x.strokeStyle = line; x.stroke();
+      x.lineWidth = 6;
+    } else {
+      x.beginPath(); x.moveTo(108, 79); x.lineTo(122, 78); x.stroke();
+    }
     base();
   }
   if (type === 'camel') {
@@ -299,136 +306,73 @@ function drawPiece(x, type, fill, line) {
   }
   if (type === 'bishop' || type === 'wizard' || type === 'mage') {
     x.beginPath();
-    x.moveTo(74, 100);
-    x.bezierCurveTo(68, 122, 62, 134, 54, 148);
-    x.lineTo(126, 148);
-    x.bezierCurveTo(118, 134, 112, 122, 106, 100);
+    x.moveTo(61, 140);
+    x.quadraticCurveTo(68, 116, 73, 92);
+    x.lineTo(70, 78);
+    x.quadraticCurveTo(90, 72, 110, 78);
+    x.lineTo(107, 92);
+    x.quadraticCurveTo(112, 116, 119, 140);
     x.closePath();
     fs();
+    x.beginPath(); x.roundRect(63, 72, 54, 12, 5); fs();
     x.beginPath();
-    x.roundRect(64, 96, 52, 12, 6);
-    fs();
-    x.beginPath();
-    x.ellipse(90, 62, 23, 36, 0, 0, Math.PI * 2);
+    x.moveTo(90, 8);
+    x.bezierCurveTo(75, 29, 65, 43, 65, 56);
+    x.bezierCurveTo(65, 72, 77, 79, 90, 79);
+    x.bezierCurveTo(103, 79, 115, 72, 115, 56);
+    x.bezierCurveTo(115, 43, 105, 29, 90, 8);
+    x.closePath();
     fs();
     if (type === 'bishop') {
-      x.beginPath();
-      x.arc(90, 22, 8, 0, Math.PI * 2);
-      fs();
-      x.beginPath();
-      x.moveTo(98, 40);
-      x.lineTo(84, 66);
-      x.stroke();
-    } else if (type === 'mage') {
-      x.beginPath();
-      x.moveTo(66, 44);
-      x.lineTo(74, 10);
-      x.lineTo(84, 34);
-      x.lineTo(92, 2);
-      x.lineTo(100, 34);
-      x.lineTo(110, 10);
-      x.lineTo(116, 44);
-      x.closePath();
-      fs();
+      x.beginPath(); x.moveTo(94, 30); x.bezierCurveTo(101, 41, 102, 51, 96, 59); x.stroke();
+    } else if (type === 'wizard') {
+      x.beginPath(); x.ellipse(90, 55, 25, 7, 0, 0, Math.PI * 2); fs();
+      x.beginPath(); x.arc(90, 42, 4, 0, Math.PI * 2); fs();
     } else {
-      x.beginPath();
-      x.moveTo(62, 46);
-      x.lineTo(94, 4);
-      x.lineTo(120, 46);
-      x.closePath();
-      fs();
-      x.beginPath();
-      x.ellipse(91, 46, 34, 8, 0, 0, Math.PI * 2);
-      fs();
-      x.beginPath();
-      x.arc(98, 28, 4, 0, Math.PI * 2);
-      fs();
+      x.beginPath(); x.arc(90, 10, 6, 0, Math.PI * 2); fs();
+      x.beginPath(); x.moveTo(76, 48); x.quadraticCurveTo(90, 57, 104, 48); x.stroke();
     }
     base();
   }
   if (type === 'rook') {
     x.beginPath();
-    x.moveTo(68, 72);
-    x.lineTo(112, 72);
-    x.lineTo(120, 148);
-    x.lineTo(60, 148);
-    x.closePath();
-    fs();
+    x.moveTo(66, 140); x.lineTo(75, 73); x.lineTo(105, 73); x.lineTo(114, 140); x.closePath(); fs();
+    x.beginPath(); x.roundRect(60, 66, 60, 12, 4); fs();
     x.beginPath();
-    x.roundRect(54, 62, 72, 13, 4);
-    fs();
-    x.beginPath();
-    x.moveTo(58, 62);
-    x.lineTo(58, 30);
-    x.lineTo(72, 30);
-    x.lineTo(72, 42);
-    x.lineTo(83, 42);
-    x.lineTo(83, 30);
-    x.lineTo(97, 30);
-    x.lineTo(97, 42);
-    x.lineTo(108, 42);
-    x.lineTo(108, 30);
-    x.lineTo(122, 30);
-    x.lineTo(122, 62);
-    x.closePath();
-    fs();
+    x.moveTo(62, 67); x.lineTo(62, 32);
+    x.lineTo(73, 32); x.lineTo(73, 45);
+    x.lineTo(83, 45); x.lineTo(83, 32);
+    x.lineTo(97, 32); x.lineTo(97, 45);
+    x.lineTo(107, 45); x.lineTo(107, 32);
+    x.lineTo(118, 32); x.lineTo(118, 67); x.closePath(); fs();
+    x.beginPath(); x.moveTo(73, 94); x.lineTo(107, 94); x.stroke();
     base();
-  }
-  if (type === 'queen' || type === 'king') {
-    x.beginPath();
-    x.moveTo(72, 80);
-    x.bezierCurveTo(66, 106, 60, 128, 52, 148);
-    x.lineTo(128, 148);
-    x.bezierCurveTo(120, 128, 114, 106, 108, 80);
-    x.closePath();
-    fs();
   }
   if (type === 'queen') {
     x.beginPath();
-    x.roundRect(62, 74, 56, 13, 6);
-    fs();
+    x.moveTo(71, 83); x.lineTo(109, 83);
+    x.quadraticCurveTo(114, 111, 126, 143);
+    x.lineTo(54, 143);
+    x.quadraticCurveTo(66, 111, 71, 83);
+    x.closePath(); fs();
+    x.beginPath(); x.roundRect(62, 77, 56, 12, 5); fs();
     x.beginPath();
-    x.moveTo(64, 76);
-    x.lineTo(50, 38);
-    x.lineTo(68, 56);
-    x.lineTo(72, 30);
-    x.lineTo(82, 56);
-    x.lineTo(90, 26);
-    x.lineTo(98, 56);
-    x.lineTo(108, 30);
-    x.lineTo(112, 56);
-    x.lineTo(130, 38);
-    x.lineTo(116, 76);
-    x.closePath();
-    fs();
-    [
-      [50, 36],
-      [72, 27],
-      [90, 23],
-      [108, 27],
-      [130, 36],
-    ].forEach((p) => {
-      x.beginPath();
-      x.arc(p[0], p[1], 6, 0, Math.PI * 2);
-      fs();
+    x.moveTo(64, 77); x.lineTo(47, 36); x.lineTo(68, 54); x.lineTo(72, 28);
+    x.lineTo(83, 53); x.lineTo(90, 20); x.lineTo(98, 53); x.lineTo(108, 28);
+    x.lineTo(112, 54); x.lineTo(133, 36); x.lineTo(116, 77); x.closePath(); fs();
+    [[47,34],[72,25],[90,17],[108,25],[133,34]].forEach(([cx,cy]) => {
+      x.beginPath(); x.arc(cx,cy,5.5,0,Math.PI*2); fs();
     });
     base();
   }
   if (type === 'king') {
     x.beginPath();
-    x.roundRect(62, 76, 56, 13, 6);
-    fs();
-    x.beginPath();
-    x.moveTo(64, 78);
-    x.bezierCurveTo(56, 36, 124, 36, 116, 78);
-    x.closePath();
-    fs();
-    x.beginPath();
-    x.roundRect(83, 4, 14, 40, 3);
-    fs();
-    x.beginPath();
-    x.roundRect(72, 15, 36, 13, 3);
-    fs();
+    x.moveTo(72, 80); x.bezierCurveTo(66,106,60,128,52,148);
+    x.lineTo(128,148); x.bezierCurveTo(120,128,114,106,108,80); x.closePath(); fs();
+    x.beginPath(); x.roundRect(62,76,56,13,6); fs();
+    x.beginPath(); x.moveTo(64,78); x.bezierCurveTo(56,36,124,36,116,78); x.closePath(); fs();
+    x.beginPath(); x.roundRect(83,4,14,40,3); fs();
+    x.beginPath(); x.roundRect(72,15,36,13,3); fs();
     base();
   }
   if (type === 'checker' || type === 'damka') {
@@ -958,6 +902,11 @@ function drawPiece(x, type, fill, line) {
     x.scale(0.62, 0.62);
     drawPiece(x, 'queen', fill, line);
     x.restore();
+    x.fillStyle = line;
+    x.font = 'bold 26px Arial, sans-serif';
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillText('1', 90, 132);
   }
   if (type === 'reserve') {
     x.beginPath();
