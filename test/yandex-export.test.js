@@ -13,6 +13,9 @@ test('Yandex Games archive has a single root index and platform SDK bootstrap', 
   assert.match(html, /LoadingAPI/);
   assert.match(html, /GameplayAPI/);
   assert.match(html, /slashmate_cloud_save_v1/);
+  assert.match(html, /data:image\/jpeg;base64,/);
+  assert.doesNotMatch(html, /news-banner\.jpg/);
+  assert.match(html, /buildNews/);
   assert.match(html, /setData/);
   assert.doesNotMatch(html, /src="\/(?:game|bootstrap|phaser\.min)\.js"/);
 });

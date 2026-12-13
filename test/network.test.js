@@ -65,6 +65,9 @@ test('Node host serves the web app and standalone HTML beside the WebSocket queu
   const home = await (await fetch(url)).text();
   assert.match(home, /src="\/phaser.min.js"/);
   assert.equal((await fetch(new URL('/phaser.min.js', url))).status, 200);
+  const banner = await fetch(new URL('/news-banner.jpg', url));
+  assert.equal(banner.status, 200);
+  assert.match(banner.headers.get('content-type'), /image\/jpeg/);
   const standalone = await (await fetch(new URL('/SlashMate.html', url))).text();
   assert.match(standalone, /autonomous|автономная/i);
   assert.doesNotMatch(standalone, /src="\/phaser.min.js"/);

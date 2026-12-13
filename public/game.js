@@ -743,6 +743,9 @@ class Boot extends Phaser.Scene {
   constructor() {
     super('boot');
   }
+  preload() {
+    this.load.image('newsBanner', '/news-banner.jpg');
+  }
   create() {
     prepareArt(this, CHALLENGERS);
     this.scene.start('lobby');
@@ -996,7 +999,7 @@ class Lobby extends Phaser.Scene {
     addFs(this, W - 90, 74);
     addSettings(this, W - 90, canFullscreen() ? 122 : 74);
     this.input.on('pointerdown', (p) => {
-      const scrollable = this.tab === 'inv' || (this.tab === 'shop' && this.shopMode === 'book');
+      const scrollable = this.tab === 'inv' || this.tab === 'news' || (this.tab === 'shop' && this.shopMode === 'book');
       if (!scrollable || !this.view || p.worldY < this.view.y || p.worldY > this.view.y + this.view.h)
         return;
       this.drag = { y: p.worldY, s: this.scrollY };
@@ -1015,7 +1018,7 @@ class Lobby extends Phaser.Scene {
       });
     });
     this.input.on('wheel', (p, go, dx, dy) => {
-      const scrollable = this.tab === 'inv' || (this.tab === 'shop' && this.shopMode === 'book');
+      const scrollable = this.tab === 'inv' || this.tab === 'news' || (this.tab === 'shop' && this.shopMode === 'book');
       if (scrollable && this.view) this.setScroll(this.scrollY + dy * 0.6);
     });
     this.show(this.tab);
@@ -1063,14 +1066,16 @@ class Lobby extends Phaser.Scene {
     this.add.rectangle(W / 2, H - 90, 8000, 4, 0x3b4250).setDepth(5);
     this.nav = {};
     const tabs = [
-      ['inv', 'Инвентарь', W / 8],
-      ['play', 'Играть', (W * 3) / 8],
-      ['pass', 'Пропуск', (W * 5) / 8],
-      ['shop', 'Мастерская', (W * 7) / 8],
+      ['inv', 'Инвентарь'],
+      ['play', 'Играть'],
+      ['pass', 'Пропуск'],
+      ['shop', 'Мастерская'],
+      ['news', 'Новости'],
     ];
-    tabs.forEach(([k, label, x]) => {
-      const bg = this.add
-        .rectangle(x, y, W / 4 - 8, 80, 0x1b2232)
+    tabs.forEach(([k, label], index) => {
+      const x = (W * (index + 0.5)) / tabs.length,
+        bg = this.add
+        .rectangle(x, y, W / tabs.length - 8, 80, 0x1b2232)
         .setStrokeStyle(3, 0x2c3550)
         .setInteractive({ useHandCursor: true })
         .setDepth(6);
@@ -1116,6 +1121,18 @@ class Lobby extends Phaser.Scene {
             ],
             true,
           );
+        } else if (k === 'news') {
+          icon.fillStyle(0xd2b06b, 1);
+          icon.lineStyle(3, 0xf1dfb5, 1);
+          icon.fillRoundedRect(x - 23, y - 33, 46, 38, 4);
+          icon.strokeRoundedRect(x - 23, y - 33, 46, 38, 4);
+          icon.fillStyle(0x48566b, 1);
+          icon.fillRect(x - 16, y - 26, 12, 11);
+          icon.lineStyle(3, 0x48566b, 1);
+          icon.lineBetween(x + 1, y - 25, x + 16, y - 25);
+          icon.lineBetween(x + 1, y - 18, x + 16, y - 18);
+          icon.lineBetween(x - 16, y - 8, x + 16, y - 8);
+          icon.lineBetween(x - 16, y - 1, x + 16, y - 1);
         } else drawCrate(icon, x, y - 14, 0.36);
       }
       icon.setDepth(7);
@@ -1133,6 +1150,7 @@ class Lobby extends Phaser.Scene {
     });
   }
   show(tab) {
+    if (tab === 'news' && this.tab !== 'news') this.scrollY = 0;
     this.tab = tab;
     if (tab !== 'inv') this.view = null;
     const changed = this._lastTab !== tab;
@@ -1154,6 +1172,7 @@ class Lobby extends Phaser.Scene {
     if (tab === 'play') this.buildPlay();
     else if (tab === 'shop') this.buildShop();
     else if (tab === 'pass') this.buildPass();
+    else if (tab === 'news') this.buildNews();
     else this.buildInv();
     if (changed) {
       this.content.setAlpha(0);
@@ -3392,6 +3411,98 @@ class Lobby extends Phaser.Scene {
         }
       },
     });
+  }
+  buildNews() {
+    const c = this.content,
+      add = (object) => { c.add(object); return object; },
+      articles = [
+        {
+          tag: 'МАСТЕРСКАЯ',
+          title: 'Новые рецепты крафта',
+          text: 'Откройте рецепты Канцлера, Кузнечика, Даббабы, Торпеды, Драконбишопа и Архибишопа.',
+          image: 'white_chancellor',
+        },
+        {
+          tag: 'БОЕВОЙ ПРОПУСК',
+          title: 'Опыт за победы и новые квесты',
+          text: 'За победу начисляется 50–100 XP. В заданиях появились ящики, конкретные боссы и фигуры для крафта.',
+          image: 'white_jumper',
+        },
+        {
+          tag: 'КОЛЛЕКЦИЯ',
+          title: 'Продавайте ненужные фигуры',
+          text: 'Получайте жетоны за продажу: чем выше редкость, тем больше возврат. Стартовые фигуры останутся с вами.',
+          image: 'white_dabbaba',
+        },
+        {
+          tag: 'БОИ С БОССАМИ',
+          title: 'Проверьте себя против соперников',
+          text: 'Побеждайте боссов, чтобы выполнять особые задания пропуска и открывать новые награды.',
+          image: 'white_dragonbishop',
+        },
+      ];
+    add(magicText(this, W / 2, 30, 'НОВОСТИ ИГРЫ', { fontSize: '38px' }).setOrigin(0.5));
+    add(this.add.rectangle(W / 2, 186, W - 60, 250, 0x202a3a).setStrokeStyle(4, 0x8b7048));
+    add(this.add.image(282, 186, 'newsBanner').setDisplaySize(444, 250));
+    add(this.add.rectangle(282, 186, 448, 254, 0x000000, 0).setStrokeStyle(3, 0xc19850));
+    add(this.add.text(530, 98, 'СВЕЖИЕ СОБЫТИЯ', {
+      fontFamily: 'Georgia, serif', fontSize: '17px', fontStyle: 'bold', color: '#d9b873',
+      stroke: '#171b22', strokeThickness: 4,
+    }));
+    add(this.add.text(530, 143, 'В игре появились\nновые возможности', {
+      fontFamily: 'Georgia, serif', fontSize: '30px', fontStyle: 'bold', color: '#f4e8cf',
+      stroke: '#171b22', strokeThickness: 5, lineSpacing: 3,
+    }));
+    add(this.add.text(530, 226, 'Новые рецепты, задания и награды —\nсоберите свою коллекцию по-своему.', {
+      fontFamily: 'Georgia, serif', fontSize: '19px', color: '#c7ced9',
+      stroke: '#171b22', strokeThickness: 4, lineSpacing: 4,
+    }));
+    add(this.add.text(36, 326, 'ЛЕНТА ОБНОВЛЕНИЙ  ·  ПРОКРУТИТЕ, ЧТОБЫ ЧИТАТЬ', {
+      fontFamily: 'Georgia, serif', fontSize: '16px', fontStyle: 'bold', color: '#c9b48a',
+      stroke: '#171b22', strokeThickness: 4,
+    }));
+
+    const VX = 20,
+      VY = 350,
+      VW = W - 40,
+      VH = 210,
+      ROW_H = 112,
+      list = this.add.container(0, 0);
+    this.view = { x: VX, y: VY, w: VW, h: VH };
+    add(list);
+    if (this.maskG && this.maskG.scene) this.maskG.destroy();
+    const mg = this.make.graphics({ x: 0, y: 0, add: false });
+    mg.fillStyle(0xffffff);
+    mg.fillRect(VX, VY, VW, VH);
+    this.maskG = mg;
+    list.setMask(mg.createGeometryMask());
+    articles.forEach((article, index) => {
+      const y = VY + index * ROW_H + ROW_H / 2;
+      list.add(this.add.rectangle(W / 2, y, VW - 18, 100, 0x252c38).setStrokeStyle(2, 0x4a5261));
+      list.add(this.add.image(105, y, article.image).setDisplaySize(72, 72));
+      list.add(this.add.rectangle(105, y, 78, 78, 0x000000, 0).setStrokeStyle(2, 0x9a8055));
+      list.add(this.add.text(164, y - 31, article.tag, {
+        fontFamily: 'Georgia, serif', fontSize: '12px', fontStyle: 'bold', color: '#d9b873',
+        stroke: '#171b22', strokeThickness: 3,
+      }));
+      list.add(this.add.text(164, y - 12, article.title, {
+        fontFamily: 'Georgia, serif', fontSize: '18px', fontStyle: 'bold', color: '#f1eadb',
+        stroke: '#171b22', strokeThickness: 4,
+      }));
+      list.add(this.add.text(164, y + 13, article.text, {
+        fontFamily: 'Georgia, serif', fontSize: '14px', color: '#c7ced9',
+        stroke: '#171b22', strokeThickness: 3, wordWrap: { width: 1010 },
+      }));
+    });
+    this.maxScroll = Math.max(0, articles.length * ROW_H - VH);
+    this.scrollY = Phaser.Math.Clamp(this.scrollY || 0, 0, this.maxScroll);
+    list.y = -this.scrollY;
+    this.scrollC = list;
+    if (this.maxScroll > 0) {
+      add(this.add.rectangle(W - 12, VY + VH / 2, 6, VH, 0x2a3144));
+      this.thumb = add(this.add.rectangle(W - 12, VY, 6, 40, 0x8fd3ff).setOrigin(0.5, 0));
+      this.updateThumb();
+    } else this.thumb = null;
   }
   sellPiece(type) {
     if (!canSellPiece(type, owned, playerDeck, DECK_MIN, START)) {
