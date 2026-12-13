@@ -37,12 +37,17 @@ import { makeButton } from './buttons.js';
 import { Online, denied } from './online.js';
 import { searchPanel, matchPanel } from './online-ui.js';
 import { magicText } from './typography.js';
+import { translateText } from './i18n.js';
 import {
   authorizeYandexPlayer,
   buyYandexProduct,
   enableYandexCloudSave,
   flushYandexCloudSave,
   getYandexEloLeaderboard,
+  initYandexMultiplayerSessions,
+  commitYandexMultiplayerEvent,
+  pushYandexMultiplayerSession,
+  readYandexSessionTimeline,
   isYandexCloudSaveEnabled,
   ownsYandexProduct,
   setYandexGameplay,
@@ -539,6 +544,28 @@ function buildAIDeck(noExtras) {
   }
   return deck;
 }
+function parseYandexOpponent(opponent) {
+  const payloads = readYandexSessionTimeline(opponent),
+    start = payloads.find((payload) => payload.kind === 'start' && payload.version === 1);
+  if (!start) return null;
+  const deck = [...new Set(Array.isArray(start.deck) ? start.deck.filter((type) => ALL.includes(type)) : [])];
+  if (deck.length < DECK_MIN || deck.length > DECK_MAX) return null;
+  const hand = Array.isArray(start.hand) && start.hand.length === 3 && start.hand.every((type) => deck.includes(type))
+    ? start.hand.slice()
+    : null;
+  if (!hand) return null;
+  const masters = [...new Set(Array.isArray(start.masters) ? start.masters.filter((type) => deck.includes(type) && MASTER[type]) : [])];
+  const actions = payloads
+    .filter((payload) => payload.kind === 'play' && payload.version === 1 && Number.isFinite(payload.at) &&
+      Number.isInteger(payload.c) && payload.c >= 0 && payload.c < COLS &&
+      Number.isInteger(payload.r) && payload.r >= 0 && payload.r < ROWS && deck.includes(payload.card) &&
+      Array.isArray(payload.handBefore) && payload.handBefore.length === 3 && payload.handBefore.includes(payload.card) &&
+      Array.isArray(payload.handAfter) && payload.handAfter.length === 3 && payload.handAfter.every((type) => deck.includes(type)) &&
+      Number.isFinite(payload.manaBefore) && Number.isFinite(payload.manaAfter) &&
+      Number.isInteger(payload.revBefore) && Number.isInteger(payload.revAfter))
+    .sort((a, b) => a.at - b.at);
+  return { deck, hand, masters, mode: MODES[start.mode] ? start.mode : 'standard', actions };
+}
 function fitIcon(img, box) {
   const w = img.frame.width,
     h = img.frame.height,
@@ -570,6 +597,15 @@ function addSettings(s, x, y) {
   b.box.setDepth(80);
   b.txt.setDepth(81);
   return b;
+}
+function refreshLocalizedText() {
+  const visit = (object) => {
+    if (!object) return;
+    if (object instanceof Phaser.GameObjects.Text && Object.hasOwn(object, '__localeSource'))
+      object.setText(object.__localeSource);
+    if (Array.isArray(object.list)) object.list.forEach(visit);
+  };
+  for (const scene of game.scene.scenes) visit(scene.children);
 }
 function openSettings(s) {
   if (s._settingsOpen) return;
@@ -614,6 +650,22 @@ function openSettings(s) {
     () => {
       SFX.setMuted(!SFX.isMuted());
       bs.txt.setText(SFX.isMuted() ? 'Выключен' : 'Включён');
+    },
+    { size: '20px' },
+  );
+  y += 64;
+  lab(y, 'Язык');
+  const language = btn(
+    W / 2 + 190,
+    y,
+    170,
+    44,
+    SETTINGS.language === 'en' ? 'English' : 'Русский',
+    () => {
+      SETTINGS.language = SETTINGS.language === 'en' ? 'ru' : 'en';
+      saveSettings();
+      refreshLocalizedText();
+      language.txt.setText(SETTINGS.language === 'en' ? 'English' : 'Русский');
     },
     { size: '20px' },
   );
@@ -976,6 +1028,9 @@ class Lobby extends Phaser.Scene {
     this.busyBox = false;
     this.popReveal = false;
     this.masterMsg = '';
+    this.yandexReady = false;
+    this.yandexMatch = null;
+    this.searchGeneration = 0;
   }
 
   update(t, dt) {
@@ -985,7 +1040,15 @@ class Lobby extends Phaser.Scene {
     }
     if (!this.search || this._leaving) return;
     this.search.update();
-    if (this.net.info && this.net.status !== 'error') {
+    if (this.yandexReady) {
+      SFX.play('reveal');
+      const yandexMatch = this.yandexMatch;
+      this.search.root.destroy();
+      this.search = null;
+      this.net = null;
+      this.yandexReady = false;
+      goScene(this, 'game', { yandexMatch });
+    } else if (this.net?.info && this.net.status !== 'error') {
       SFX.play('reveal');
       goScene(this, 'game', { net: this.net });
     }
@@ -1026,22 +1089,48 @@ class Lobby extends Phaser.Scene {
     if (session.restore()) this.showSearch(session);
     else if (this.autoSearch) this.findGame();
   }
-  findGame() {
+  findGame(useYandexSessions = !!(window.YaGames || window.ysdk)) {
     if (this.net || this._leaving) return;
-    const session = new Online();
+    const session = new Online(),
+      generation = ++this.searchGeneration;
+    session.yandexSessions = useYandexSessions;
+    selectedChallenger = null;
+    this.net = session;
+    this.showSearch(session);
     if (cheatOn) {
       session.status = 'error';
       session.error = 'Отключите секретный режим для игры в сети.';
-    } else {
-      session.search(playerDeck, playerDeck.filter(isMaster), selectedMode);
-    }
-    this.showSearch(session);
+    } else if (useYandexSessions) {
+      session.status = 'connecting';
+      void initYandexMultiplayerSessions(elo).then((result) => {
+        if (this._leaving || this.net !== session || this.searchGeneration !== generation) return;
+        if (result.ok) {
+          const opponent = result.opponents.map((candidate) => ({ candidate, parsed: parseYandexOpponent(candidate) }))
+            .find((entry) => entry.parsed);
+          if (opponent) {
+            this.yandexMatch = { opponent: opponent.candidate };
+            this.yandexReady = true;
+            session.status = 'matched';
+          } else {
+            session.status = 'error';
+            session.error = result.opponents.length
+              ? 'Не удалось загрузить запись соперника. Попробуйте позже.'
+              : 'Пока нет сохранённых партий соперников. Попробуйте позже.';
+          }
+        } else {
+          session.status = 'error';
+          session.error = 'Асинхронный мультиплеер Yandex Games сейчас недоступен.';
+        }
+      });
+    } else session.search(playerDeck, playerDeck.filter(isMaster), selectedMode);
   }
   showSearch(session) {
-    selectedChallenger = null;
     this.net = session;
     this.search = searchPanel(this, session, selectedMode, () => {
       if (this._leaving) return;
+      this.searchGeneration++;
+      this.yandexReady = false;
+      this.yandexMatch = null;
       session.cancel();
       this.search.root.destroy();
       this.search = null;
@@ -1449,24 +1538,42 @@ class Lobby extends Phaser.Scene {
       size: '26px',
       parent: c,
     });
-    const find = makeButton(this, W / 2, 621, 410, 74, 'Найти игру', () => this.findGame(), {
-      fill: 0xf2b01e,
-      hover: 0xffc84a,
-      stroke: 0xffdc82,
-      size: '38px',
-      color: '#271909',
-      parent: c,
-    });
-    find.txt.x += 24;
-    find.txt.setFontStyle('bold');
-    const g = add(this.add.graphics());
-    g.lineStyle(2.8, 0x382511, 1);
-    const gx = find.txt.x - find.txt.width / 2 - 34;
-    g.strokeCircle(gx, 621, 18);
-    g.strokeEllipse(gx, 621, 17, 36);
-    g.lineBetween(gx - 18, 621, gx + 18, 621);
-    g.lineBetween(gx - 15, 612, gx + 15, 612);
-    g.lineBetween(gx - 15, 630, gx + 15, 630);
+    if (window.YaGames || window.ysdk) {
+      makeButton(this, W / 2 - 104, 621, 198, 74, 'Живой PvP', () => this.findGame(false), {
+        fill: 0x315279,
+        hover: 0x416b9b,
+        stroke: 0x8fd3ff,
+        size: '25px',
+        parent: c,
+      });
+      makeButton(this, W / 2 + 104, 621, 198, 74, 'Yandex async', () => this.findGame(true), {
+        fill: 0xf2b01e,
+        hover: 0xffc84a,
+        stroke: 0xffdc82,
+        size: '24px',
+        color: '#271909',
+        parent: c,
+      });
+    } else {
+      const find = makeButton(this, W / 2, 621, 410, 74, 'Найти игру', () => this.findGame(false), {
+        fill: 0xf2b01e,
+        hover: 0xffc84a,
+        stroke: 0xffdc82,
+        size: '38px',
+        color: '#271909',
+        parent: c,
+      });
+      find.txt.x += 24;
+      find.txt.setFontStyle('bold');
+      const g = add(this.add.graphics());
+      g.lineStyle(2.8, 0x382511, 1);
+      const gx = find.txt.x - find.txt.width / 2 - 34;
+      g.strokeCircle(gx, 621, 18);
+      g.strokeEllipse(gx, 621, 17, 36);
+      g.lineBetween(gx - 18, 621, gx + 18, 621);
+      g.lineBetween(gx - 15, 612, gx + 15, 612);
+      g.lineBetween(gx - 15, 630, gx + 15, 630);
+    }
     yandexLoadingReady();
   }
   closeModal() {
@@ -3722,6 +3829,10 @@ class Main extends SoloEffects {
   }
   init(data) {
     this.net = data?.net ?? null;
+    this.yandexMatch = data?.yandexMatch ?? null;
+    this.yandexOpponent = parseYandexOpponent(this.yandexMatch?.opponent);
+    this.yandexActionIndex = 0;
+    this.yandexSessionPushed = false;
     this.mySide = this.net?.info.side ?? 'white';
     this._leaving = false;
     this._settingsOpen = false;
@@ -3731,7 +3842,7 @@ class Main extends SoloEffects {
     this.panel = null;
     this.challenger =
       !this.net && selectedChallenger ? CHALLENGERS.find((c) => c.id === selectedChallenger) : null;
-    this.mode = this.net ? this.net.info.mode : this.challenger ? 'standard' : selectedMode;
+    this.mode = this.net ? this.net.info.mode : this.yandexOpponent?.mode ?? (this.challenger ? 'standard' : selectedMode);
     this.masters = this.net ? this.net.info.masters : playerDeck.filter(isMaster);
     this.selected = -1;
     this.lastFrame = null;
@@ -3751,19 +3862,28 @@ class Main extends SoloEffects {
         mode: this.mode,
         white: { deck: playerDeck, masters: this.masters, mana: Math.round(easy) },
         black: {
-          deck: this.challenger?.deck ?? buildAIDeck(easy > 0.5),
+          deck: this.yandexOpponent?.deck ?? this.challenger?.deck ?? buildAIDeck(easy > 0.5),
+          masters: this.yandexOpponent?.masters ?? [],
           energy: this.challenger?.energy ?? 1 - 0.2 * easy,
         },
       });
+      if (this.yandexOpponent) this.battle.players.black.hand = this.yandexOpponent.hand.slice();
     }
   }
   create() {
     fitCam(this);
     animBg(this, true, !!this.challenger);
     this.board();
-    this.worldView = new BattleView(this, this.mySide, !!this.net);
+    this.worldView = new BattleView(this, this.mySide, !!(this.net || this.yandexMatch));
     this.ui();
     this.setupCountdown();
+    if (this.yandexMatch && this.battle) {
+      const player = this.battle.players.white;
+      commitYandexMultiplayerEvent({
+        kind: 'start', version: 1, deck: playerDeck.slice(), masters: this.masters.slice(),
+        mode: this.mode, hand: player.hand.slice(),
+      });
+    }
     if (this.challenger) {
       this.setupChallenger();
       this.showIntro();
@@ -3796,9 +3916,21 @@ class Main extends SoloEffects {
       if (this.lastFrame.phase === 'playing' && !this.lastFrame.pause) this.net.play(action);
       return;
     }
-    const error = this.battle.play('white', action);
+    const actor = this.battle.players.white,
+      handBefore = actor.hand.slice(),
+      manaBefore = actor.mana,
+      revBefore = actor.rev,
+      error = this.battle.play('white', action);
     if (error) this.deny(error, px, py);
-    else if (this.challenger && Math.random() < 0.22) this.say('react');
+    else {
+      if (this.yandexMatch)
+        commitYandexMultiplayerEvent({
+          kind: 'play', version: 1, at: this.battle.now, card, c: action.c, r: action.r,
+          handBefore, handAfter: actor.hand.slice(), manaBefore, manaAfter: actor.mana,
+          revBefore, revAfter: actor.rev,
+        });
+      if (this.challenger && Math.random() < 0.22) this.say('react');
+    }
   }
   deny(code, x = W / 2, y = H - 180) {
     SFX.play('deny');
@@ -3865,7 +3997,7 @@ class Main extends SoloEffects {
       strokeThickness: 4,
     });
 
-    if (this.net) {
+    if (this.net || this.yandexMatch) {
       makeButton(
         this,
         84,
@@ -3879,7 +4011,7 @@ class Main extends SoloEffects {
         { size: '20px', fill: 0x542d3c, stroke: 0xd67c84 },
       );
       this.add.circle(28, 116, 6, 0x7be39a);
-      this.add.text(40, 116, 'Онлайн · 1×1', { fontSize: '17px', color: '#9be7b7' }).setOrigin(0, 0.5);
+      this.add.text(40, 116, this.net ? 'Онлайн · 1×1' : 'Яндекс · асинхронно', { fontSize: '17px', color: '#9be7b7' }).setOrigin(0, 0.5);
       this.add.text(20, 146, 'Вы играете\nза белых', { fontSize: '17px', color: '#dedcf0' });
     } else {
       makeButton(this, 84, 24, 140, 40, '☰ Меню', () => goScene(this, 'lobby'), {
@@ -4144,7 +4276,9 @@ class Main extends SoloEffects {
           () => goScene(this, 'lobby'),
           () => {
             this.confirming = false;
-            this.net.leave();
+            if (this.net) this.net.leave();
+            else if (this.yandexMatch)
+              this.end({ winner: 'black', killer: null, reason: 'surrender', score: this.battle.players.white.score.summary() });
           },
           () => {
             this.confirming = !this.confirming;
@@ -4153,6 +4287,45 @@ class Main extends SoloEffects {
       }
     }
     if (this.panel) this.panel.message.setText(message);
+  }
+  advanceYandexReplay() {
+    if (!this.yandexOpponent || !this.battle) return;
+    const battle = this.battle;
+    while (this.yandexActionIndex < this.yandexOpponent.actions.length) {
+      const event = this.yandexOpponent.actions[this.yandexActionIndex];
+      if (event.at > battle.now) break;
+      this.yandexActionIndex++;
+      const player = battle.players.black;
+      player.hand = event.handBefore.slice();
+      player.mana = event.manaBefore;
+      player.rev = event.revBefore;
+      const baseR = ROWS - 1 - event.r;
+      let error = battle.play('black', {
+        rev: player.rev,
+        slot: player.hand.indexOf(event.card),
+        card: event.card,
+        c: event.c,
+        r: baseR,
+      });
+      if (error === 'busy') {
+        for (let r = 0; r < ROWS / 2 && error; r++) {
+          for (let c = 0; c < COLS && error; c++) {
+            error = battle.play('black', {
+              rev: player.rev,
+              slot: player.hand.indexOf(event.card),
+              card: event.card,
+              c,
+              r,
+            });
+          }
+        }
+      }
+      if (!error) {
+        player.hand = event.handAfter.slice();
+        player.mana = event.manaAfter;
+        player.rev = event.revAfter;
+      }
+    }
   }
   networkUpdate(dt) {
     const net = this.net;
@@ -4215,10 +4388,11 @@ class Main extends SoloEffects {
         this.tickCountdown(this.countdown - dt);
         return;
       }
-      this.aiPlay(dt);
+      if (!this.yandexOpponent) this.aiPlay(dt);
       this.chUpdate(dt);
       const b = this.battle;
       b.step(dt);
+      this.advanceYandexReplay();
       this.showFrame(b.frame('white'));
       b.events.length = 0;
       this.worldView.update(dt);
@@ -4252,7 +4426,7 @@ class Main extends SoloEffects {
           : payout(won, result.score.points, !!this.challenger);
     elo = Math.max(0, elo + delta + eloB);
     saveElo(elo);
-    if (this.net && !cz && !repeated && window.YaGames) void submitYandexElo(elo);
+    if ((this.net || this.yandexMatch) && !cz && !repeated && window.YaGames) void submitYandexElo(elo);
     const real = elo - oldElo;
     let passXpReward = 0;
     if (!cz && !repeated) {
@@ -4272,8 +4446,12 @@ class Main extends SoloEffects {
       tokens += gain + tokB;
       saveTokens();
     }
+    if (this.yandexMatch && !this.yandexSessionPushed) {
+      this.yandexSessionPushed = true;
+      void pushYandexMultiplayerSession(elo, wins);
+    }
     const rewards = cz || repeated ? [] : grantEloRewards();
-    const aiChange = this.net || this.challenger || cz ? null : updateAIRoster(won);
+    const aiChange = this.net || this.yandexMatch || this.challenger || cz ? null : updateAIRoster(won);
     const st = result.score,
       killer = result.killer?.name || 'неизвестная сила';
     const ended =
@@ -4327,7 +4505,7 @@ class Main extends SoloEffects {
     const eloTxt = 'ELO: ' + oldElo + ' → ' + elo + '  (' + (real >= 0 ? '+' : '') + real + ')';
     if (!won) {
       T(top, W / 2, H / 2 - 285, 'Поражение', '60px', '#ff8a8a', true);
-      T(top, W / 2, H / 2 - 230, this.net ? 'Сетевой матч · 1 на 1' : 'Ваш король пал', '24px', '#dfe5ee');
+      T(top, W / 2, H / 2 - 230, this.yandexMatch ? 'Асинхронный матч Яндекс Игр' : this.net ? 'Сетевой матч · 1 на 1' : 'Ваш король пал', '24px', '#dfe5ee');
       if (killerKey && this.textures.exists(killerKey)) {
         const im = this.add.image(W / 2, H / 2 - 135, killerKey);
         im.setScale(110 / Math.max(im.width, im.height, 1));
@@ -4476,11 +4654,19 @@ const DPR = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
 const gw = () => Math.round(window.innerWidth * DPR),
   gh = () => Math.round(window.innerHeight * DPR);
 (() => {
+  const textPrototype = Phaser.GameObjects.Text.prototype,
+    setText = textPrototype.setText;
+  textPrototype.setText = function (content) {
+    this.__localeSource = content;
+    return setText.call(this, translateText(content, SETTINGS.language));
+  };
   const G = Phaser.GameObjects.GameObjectFactory.prototype,
     o = G.text; // CanvasRenderer reads frame.source.resolution set by the constructor, not setResolution().
   G.text = function (x, y, content, style) {
-    const resolution = Math.max(1, Math.min(3, Math.ceil(Math.min(gw() / W, gh() / H))));
-    return o.call(this, x, y, content, { ...style, resolution });
+    const resolution = Math.max(1, Math.min(3, Math.ceil(Math.min(gw() / W, gh() / H)))),
+      object = o.call(this, x, y, translateText(content, SETTINGS.language), { ...style, resolution });
+    object.__localeSource = content;
+    return object;
   };
 })();
 try {

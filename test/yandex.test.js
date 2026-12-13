@@ -7,6 +7,10 @@ import {
   flushYandexCloudSave,
   getYandexEloLeaderboard,
   initYandex,
+  initYandexMultiplayerSessions,
+  commitYandexMultiplayerEvent,
+  pushYandexMultiplayerSession,
+  readYandexSessionTimeline,
   isYandexCloudSaveEnabled,
   ownsYandexProduct,
   prepareYandexCloudSave,
@@ -27,6 +31,10 @@ test('Yandex Games initializes once and receives loading/gameplay lifecycle call
   let cloudData = {};
   const cloudWrites = [];
   const submittedScores = [];
+  const multiplayerCommits = [];
+  const multiplayerPublishes = [];
+  let multiplayerInitOptions = null;
+  let multiplayerSessions = [{ id: 'opponent-session', timeline: [] }];
   let playerGate = null;
   const sdk = {
     getPlayer: async () => {
@@ -59,6 +67,16 @@ test('Yandex Games initializes once and receives loading/gameplay lifecycle call
       setScore: async (name, score) => {
         submittedScores.push([name, score]);
         leaderboardScore = score;
+      },
+    },
+    multiplayer: {
+      sessions: {
+        init: async (options) => {
+          multiplayerInitOptions = options;
+          return multiplayerSessions;
+        },
+        commit: (payload) => multiplayerCommits.push(payload),
+        push: async (meta) => multiplayerPublishes.push(meta),
       },
     },
     adv: {
@@ -99,6 +117,33 @@ test('Yandex Games initializes once and receives loading/gameplay lifecycle call
     assert.equal(initCount, 1);
     assert.equal(globalThis.window.ysdk, sdk);
     assert.deepEqual(events, ['loading-ready', 'gameplay-start', 'gameplay-stop']);
+    const multiplayer = await initYandexMultiplayerSessions(650);
+    assert.equal(multiplayer.ok, true);
+    assert.equal(multiplayer.opponents[0].id, 'opponent-session');
+    assert.deepEqual(readYandexSessionTimeline({ timeline: [
+      { time: 1250, payload: { kind: 'play', at: 9 } },
+      { time: 1500, payload: 'unsupported string event' },
+      { payload: { kind: 'legacy', at: 22 } },
+    ] }), [
+      { kind: 'play', at: 1250 },
+      { kind: 'legacy', at: 22 },
+    ]);
+    assert.deepEqual(readYandexSessionTimeline({ timeline: null }), []);
+    assert.deepEqual(multiplayerInitOptions, {
+      count: 1,
+      isEventBased: false,
+      maxOpponentTurnTime: 30000,
+      meta: { meta1: { min: 150, max: 1150 } },
+    });
+    const tx = { kind: 'play', card: 'pawn' };
+    assert.equal(commitYandexMultiplayerEvent(tx), true);
+    assert.deepEqual(multiplayerCommits, [tx]);
+    assert.equal(await pushYandexMultiplayerSession(720, 8), true);
+    assert.deepEqual(multiplayerPublishes, [{ meta1: 720, meta2: 8 }]);
+    multiplayerSessions = [];
+    const noOpponents = await initYandexMultiplayerSessions(650);
+    assert.equal(noOpponents.ok, true);
+    assert.deepEqual(noOpponents.opponents, [], 'an empty result stays empty instead of creating a local-AI match');
 
     let rewardCount = 0;
     const adResult = showYandexRewardedVideo(() => rewardCount++);
