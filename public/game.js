@@ -990,7 +990,8 @@ class Lobby extends Phaser.Scene {
     addFs(this, W - 90, 74);
     addSettings(this, W - 90, canFullscreen() ? 122 : 74);
     this.input.on('pointerdown', (p) => {
-      if (this.tab !== 'inv' || !this.view || p.worldY < this.view.y || p.worldY > this.view.y + this.view.h)
+      const scrollable = this.tab === 'inv' || (this.tab === 'shop' && this.shopMode === 'book');
+      if (!scrollable || !this.view || p.worldY < this.view.y || p.worldY > this.view.y + this.view.h)
         return;
       this.drag = { y: p.worldY, s: this.scrollY };
       this.moved = false;
@@ -1008,7 +1009,8 @@ class Lobby extends Phaser.Scene {
       });
     });
     this.input.on('wheel', (p, go, dx, dy) => {
-      if (this.tab === 'inv' && this.view) this.setScroll(this.scrollY + dy * 0.6);
+      const scrollable = this.tab === 'inv' || (this.tab === 'shop' && this.shopMode === 'book');
+      if (scrollable && this.view) this.setScroll(this.scrollY + dy * 0.6);
     });
     this.show(this.tab);
     const session = new Online();
@@ -2766,7 +2768,7 @@ class Lobby extends Phaser.Scene {
       size: '17px',
       parent: c,
     });
-    if (this.shopMessage) {
+    if (this.shopMessage && this.shopMode !== 'book') {
       add(this.add.text(W / 2, 157, this.shopMessage, { fontSize: '17px', color: '#ffe08a' }).setOrigin(0.5));
     }
     [
@@ -2784,6 +2786,7 @@ class Lobby extends Phaser.Scene {
         44,
         label,
         () => {
+          if (this.shopMode !== k) this.scrollY = 0;
           this.shopMode = k;
           this.show('shop');
         },
@@ -3091,79 +3094,91 @@ class Lobby extends Phaser.Scene {
       };
     add(
       this.add
-        .text(W - 36, 74, 'Открыто рецептов: ' + knownRecipes.size + ' из ' + RECIPES.length, {
+        .text(W - 36, 156, 'Открыто рецептов: ' + knownRecipes.size + ' из ' + RECIPES.length, {
           fontFamily: 'Georgia, serif',
-          fontSize: '22px',
+          fontSize: '20px',
           color: '#ffd166',
           stroke: '#000',
           strokeThickness: 4,
         })
         .setOrigin(1, 0.5),
     );
+    add(
+      this.add.text(36, 156, 'Прокрутите список, чтобы просмотреть рецепты', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '17px',
+        color: '#c7ced9',
+      }),
+    );
+
+    const VX = 20,
+      VY = 178,
+      VW = W - 40,
+      VH = 438,
+      list = this.add.container(0, 0),
+      addRow = (o) => {
+        list.add(o);
+        return o;
+      };
+    this.view = { x: VX, y: VY, w: VW, h: VH };
+    add(list);
+    if (this.maskG && this.maskG.scene) this.maskG.destroy();
+    const mask = this.make.graphics({ x: 0, y: 0, add: false });
+    mask.fillStyle(0xffffff);
+    mask.fillRect(VX, VY, VW, VH);
+    this.maskG = mask;
+    list.setMask(mask.createGeometryMask());
+
     RECIPES.forEach((rec, i) => {
-      const y = 196 + i * 96,
+      const y = VY + 48 + i * 96,
         known = knownRecipes.has(i);
-      add(this.add.rectangle(W / 2, y, 1220, 86, 0x1b2232).setStrokeStyle(3, known ? 0x7be39a : 0x3b4666));
-      const ic = (t, x) => {
+      addRow(this.add.rectangle(W / 2, y, 1220, 86, 0x1b2232).setStrokeStyle(3, known ? 0x7be39a : 0x3b4666));
+      const icon = (type, x) => {
         if (known) {
-          const im = this.add.image(x, y - 8, 'white_' + spriteOf(t));
-          fitIcon(im, 54);
-          add(im);
-          add(this.add.text(x, y + 32, TYPES[t].name, { fontSize: '13px', color: '#c7ced9' }).setOrigin(0.5));
-        } else
-          add(
+          const image = this.add.image(x, y - 8, 'white_' + spriteOf(type));
+          fitIcon(image, 54);
+          addRow(image);
+          addRow(this.add.text(x, y + 32, TYPES[type].name, { fontSize: '13px', color: '#c7ced9' }).setOrigin(0.5));
+        } else {
+          addRow(
             this.add
               .text(x, y, '?', { fontFamily: 'Georgia, serif', fontSize: '44px', color: '#3b4666' })
               .setOrigin(0.5),
           );
+        }
       };
-      ic(rec.a, 110);
-      add(
-        this.add
-          .text(190, y - 8, '+', { fontFamily: 'Georgia, serif', fontSize: '34px', color: '#ffd166' })
-          .setOrigin(0.5),
-      );
-      ic(rec.b, 270);
-      add(
-        this.add
-          .text(350, y - 8, '→', { fontFamily: 'Georgia, serif', fontSize: '34px', color: '#ffd166' })
-          .setOrigin(0.5),
-      );
-      ic(rec.res, 430);
+      icon(rec.a, 110);
+      addRow(this.add.text(190, y - 8, '+', { fontFamily: 'Georgia, serif', fontSize: '34px', color: '#ffd166' }).setOrigin(0.5));
+      icon(rec.b, 270);
+      addRow(this.add.text(350, y - 8, '→', { fontFamily: 'Georgia, serif', fontSize: '34px', color: '#ffd166' }).setOrigin(0.5));
+      icon(rec.res, 430);
       if (known) {
-        const rt = TYPES[rec.res];
-        add(
-          this.add
-            .text(500, y - 24, rt.name, { fontFamily: 'Georgia, serif', fontSize: '24px', color: '#f4f7fb' })
-            .setOrigin(0, 0.5),
-        );
-        add(
-          this.add
-            .text(720, y - 24, '◆ ' + RARITY_NAMES[rt.rarity || 0] + ' · цена крафта ' + craftCost(rec.res), {
-              fontSize: '18px',
-              color: RARITY_CSS[rt.rarity || 0],
-            })
-            .setOrigin(0, 0.5),
-        );
-        add(
-          this.add
-            .text(500, y + 12, rt.desc.split('. ')[0].replace(/\.$/, '') + '.', {
-              fontSize: '17px',
-              color: '#d5dbe6',
-              wordWrap: { width: 700 },
-            })
-            .setOrigin(0, 0.5),
-        );
-      } else
-        add(
-          this.add
-            .text(500, y, 'Рецепт неизвестен. Пробуйте сочетания во вкладке «Крафт».', {
-              fontSize: '20px',
-              color: '#8f99ad',
-            })
-            .setOrigin(0, 0.5),
-        );
+        const result = TYPES[rec.res];
+        addRow(this.add.text(500, y - 24, result.name, {
+          fontFamily: 'Georgia, serif', fontSize: '24px', color: '#f4f7fb',
+        }).setOrigin(0, 0.5));
+        addRow(this.add.text(720, y - 24, '◆ ' + RARITY_NAMES[result.rarity || 0] + ' · цена крафта ' + craftCost(rec.res), {
+          fontSize: '18px', color: RARITY_CSS[result.rarity || 0],
+        }).setOrigin(0, 0.5));
+        addRow(this.add.text(500, y + 12, result.desc.split('. ')[0].replace(/\.$/, '') + '.', {
+          fontSize: '17px', color: '#d5dbe6', wordWrap: { width: 700 },
+        }).setOrigin(0, 0.5));
+      } else {
+        addRow(this.add.text(500, y, 'Рецепт неизвестен. Пробуйте сочетания во вкладке «Крафт».', {
+          fontSize: '20px', color: '#8f99ad',
+        }).setOrigin(0, 0.5));
+      }
     });
+    this.maxScroll = Math.max(0, (RECIPES.length - 1) * 96 + 91 - VH);
+    this.scrollY = Phaser.Math.Clamp(this.scrollY || 0, 0, this.maxScroll);
+    list.y = -this.scrollY;
+    this.scrollC = list;
+    this.thumb = null;
+    if (this.maxScroll > 0) {
+      add(this.add.rectangle(W - 12, VY + VH / 2, 6, VH, 0x2a3144));
+      this.thumb = add(this.add.rectangle(W - 12, VY, 6, 40, 0x8fd3ff).setOrigin(0.5, 0));
+      this.updateThumb();
+    }
   }
   craftNow() {
     const sel = this.craftSel;
