@@ -1735,21 +1735,32 @@ class Lobby extends Phaser.Scene {
       parent: c,
     });
     if (window.YaGames || window.ysdk) {
-      makeButton(this, W / 2 - 104, 621, 198, 74, 'Живой PvP', () => this.findGame(false), {
-        fill: 0x315279,
-        hover: 0x416b9b,
-        stroke: 0x8fd3ff,
-        size: '25px',
-        parent: c,
-      });
-      makeButton(this, W / 2 + 104, 621, 198, 74, 'Yandex async', () => this.findGame(true), {
-        fill: 0xf2b01e,
-        hover: 0xffc84a,
-        stroke: 0xffdc82,
-        size: '24px',
-        color: '#271909',
-        parent: c,
-      });
+      if (window.SLASHMATE_WS_URL) {
+        makeButton(this, W / 2 - 104, 621, 198, 74, 'Живой PvP', () => this.findGame(false), {
+          fill: 0x315279,
+          hover: 0x416b9b,
+          stroke: 0x8fd3ff,
+          size: '25px',
+          parent: c,
+        });
+        makeButton(this, W / 2 + 104, 621, 198, 74, 'Yandex PvP', () => this.findGame(true), {
+          fill: 0xf2b01e,
+          hover: 0xffc84a,
+          stroke: 0xffdc82,
+          size: '24px',
+          color: '#271909',
+          parent: c,
+        });
+      } else {
+        makeButton(this, W / 2, 621, 410, 74, 'Мультиплеер Yandex', () => this.findGame(true), {
+          fill: 0xf2b01e,
+          hover: 0xffc84a,
+          stroke: 0xffdc82,
+          size: '29px',
+          color: '#271909',
+          parent: c,
+        });
+      }
     } else {
       const find = makeButton(this, W / 2, 621, 410, 74, 'Найти игру', () => this.findGame(false), {
         fill: 0xf2b01e,

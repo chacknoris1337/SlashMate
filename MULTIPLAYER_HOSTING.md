@@ -1,4 +1,28 @@
-# Public multiplayer hosting (without Cloudflare)
+# Multiplayer hosting
+
+## Yandex Games multiplayer without Render
+
+The Yandex Games SDK provides native multiplayer sessions, so the Yandex build can be played without deploying a SlashMate server. This mode is asynchronous: each player submits a match timeline and later plays against a replay of another player's moves. It is not a live simultaneous 1v1 match.
+
+Build the archive with no server URLs configured:
+
+```sh
+env -u SLASHMATE_WS_URL -u SLASHMATE_API_URL npm run build:yandex
+```
+
+On Windows PowerShell:
+
+```powershell
+Remove-Item Env:SLASHMATE_WS_URL -ErrorAction SilentlyContinue
+Remove-Item Env:SLASHMATE_API_URL -ErrorAction SilentlyContinue
+npm run build:yandex
+```
+
+Upload `exports/SlashMate-Yandex-Games.zip` to Yandex Games. The Yandex client shows the SDK multiplayer option and does not offer the live WebSocket button when no server URL is embedded. Yandex must have multiplayer sessions enabled for the game in its developer dashboard, and players need a network connection and an available session/opponent.
+
+Clan profiles and live clan battles still use the `/api/clans` HTTP API and WebSocket match server; they are not provided by Yandex's asynchronous sessions. To use clans, deploy the SlashMate Node.js server (Render or another host) and build the Yandex archive with that service's URLs.
+
+## Live multiplayer hosting
 
 The repository includes a Render Blueprint (`render.yaml`) for a single Node.js Web Service. Render accepts WebSocket connections, so the public game endpoint will be `wss://<your-service>.onrender.com/ws` after deployment.
 

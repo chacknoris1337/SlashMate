@@ -47,7 +47,7 @@ test('a downloaded standalone file never silently depends on a hosted multiplaye
   }
 });
 
-test('the Yandex build fails clearly until a public multiplayer endpoint is configured', () => {
+test('Yandex live WebSocket PvP fails clearly when no external server is configured', () => {
   FakeWebSocket.opened = [];
   const location = { protocol: 'https:', href: 'https://games.example/index.html' };
   const restore = replaceGlobals({
