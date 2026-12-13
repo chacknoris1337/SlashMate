@@ -40,8 +40,8 @@ export function initGamePush() {
     };
     const script = document.createElement('script');
     script.async = true;
-    script.src = `https://gs.eponesh.com/sdk/game-core.js?projectId=${encodeURIComponent(config.projectId)}&publicToken=${encodeURIComponent(config.publicToken)}&callback=onGPInit`;
-    script.onerror = () => finish(new Error('Не удалось загрузить GamePush SDK.'));
+    script.src = `https://gamepush.com/sdk/gamepush.js?projectId=${encodeURIComponent(config.projectId)}&publicToken=${encodeURIComponent(config.publicToken)}&callback=onGPInit`;
+    script.onerror = () => finish(new Error('Не удалось загрузить GamePush SDK с gamepush.com. Проверьте интернет и разрешённые домены проекта GamePush.'));
     document.head.appendChild(script);
   });
   return gamePushPromise;
