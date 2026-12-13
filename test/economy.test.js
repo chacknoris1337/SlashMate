@@ -9,11 +9,14 @@ import {
   PASS_WIN_XP_MAX,
   PASS_WIN_XP_MIN,
   PASS_XP_PER_LEVEL,
+  canSellPiece,
   claimPassQuest,
   normalizePassQuests,
   passLevel,
   passQuestStatus,
   passRewardStatus,
+  pieceSellValue,
+  recordPassEvent,
   recordPassMatch,
   rollAstralReward,
   rollPassWinXp,
@@ -78,6 +81,33 @@ test("daily, weekly and season quests progress from completed matches and pay XP
   const nextMonday = monday + 7 * 24 * 60 * 60 * 1000;
   assert.equal(passQuestStatus(reward.quests, "weekly", "weekly-play-10", nextMonday).progress, 0);
   assert.equal(passQuestStatus(reward.quests, "season", "season-win-30", nextMonday).progress, 1);
+});
+
+test("crate, named-boss, and specific-craft quests advance only for matching events", () => {
+  const now = Date.UTC(2026, 0, 5, 12);
+  let quests = normalizePassQuests(null, now);
+  quests = recordPassEvent(quests, "crateOpened", null, now);
+  assert.equal(passQuestStatus(quests, "daily", "daily-crate-1", now).progress, 1);
+
+  quests = recordPassEvent(quests, "bossDefeated", "magnus", now);
+  assert.equal(passQuestStatus(quests, "weekly", "weekly-boss-mittens", now).progress, 0);
+  quests = recordPassEvent(quests, "bossDefeated", "mittens", now);
+  assert.equal(passQuestStatus(quests, "weekly", "weekly-boss-mittens", now).complete, true);
+
+  quests = recordPassEvent(quests, "crafted", "samurai", now);
+  assert.equal(passQuestStatus(quests, "season", "season-craft-dragonbishop", now).progress, 0);
+  quests = recordPassEvent(quests, "crafted", "dragonbishop", now);
+  assert.equal(passQuestStatus(quests, "season", "season-craft-dragonbishop", now).complete, true);
+});
+
+test("selling returns more tokens for rarer figures and protects starter/minimum-deck pieces", () => {
+  const owned = new Set(["pawn", "knight", "dragonbishop", "bishop"]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(pieceSellValue), [1, 2, 3, 4, 5, 6]);
+  assert.equal(canSellPiece("pawn", owned, ["pawn", "knight", "bishop"], 3, ["pawn", "knight", "bishop"]), false);
+  assert.equal(canSellPiece("dragonbishop", owned, ["pawn", "knight", "bishop"], 3, ["pawn", "knight", "bishop"]), true);
+  assert.equal(canSellPiece("bishop", owned, ["pawn", "knight", "bishop"], 3, ["pawn", "knight", "bishop"]), false);
+  assert.equal(canSellPiece("knight", owned, ["pawn", "knight", "bishop", "rook"], 3, ["pawn", "knight", "bishop"]), false);
+  assert.equal(canSellPiece("not-owned", owned, [], 3, ["pawn", "knight", "bishop"]), false);
 });
 
 test("Astral Cache rewards are smaller than the former high-yield ranges", () => {

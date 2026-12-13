@@ -59,11 +59,14 @@ import {
   PASS_XP_PER_LEVEL,
   PASS_CRYSTAL_COST,
   PASS_QUESTS,
+  canSellPiece,
   claimPassQuest,
   normalizePassQuests,
   passLevel,
   passQuestStatus,
   passRewardStatus,
+  pieceSellValue,
+  recordPassEvent,
   recordPassMatch,
   rollAstralReward,
   rollPassWinXp,
@@ -965,6 +968,7 @@ class Lobby extends Phaser.Scene {
     this.thumb = null;
     this.tab = (d && d.tab) || 'play';
     this.focus = null;
+    this.invMessage = '';
     this.reveal = null;
     this.busyBox = false;
     this.popReveal = false;
@@ -1994,42 +1998,68 @@ class Lobby extends Phaser.Scene {
         stroke = 0x7be39a;
       }
     }
-    const hasM = masterOwned(type);
-    const eb = makeButton(
-      this,
-      hasM ? rx + 100 : rx + 150,
-      cy0 + 312,
-      hasM ? 200 : 300,
-      56,
-      label,
-      () => {
-        if (!can) return;
-        if (inDeck) playerDeck = playerDeck.filter((x) => x !== type);
-        else playerDeck = ALL.filter((x) => playerDeck.includes(x) || x === type);
-        saveDeck(playerDeck);
-        this.closeModal();
-        this.show('inv');
-        this.openPieceInfo(type);
-      },
-      {
-        fill,
-        stroke,
-        hover: can ? (inDeck ? 0x964050 : 0x3c8458) : fill,
-        size: hasM ? '20px' : '24px',
-        color: can ? '#ffffff' : '#8b93a5',
-      },
-    );
+    const hasM = masterOwned(type),
+      buttonY = cy0 + 312,
+      eb = makeButton(
+        this,
+        rx + 65,
+        buttonY,
+        150,
+        56,
+        label,
+        () => {
+          if (!can) return;
+          if (inDeck) playerDeck = playerDeck.filter((x) => x !== type);
+          else playerDeck = ALL.filter((x) => playerDeck.includes(x) || x === type);
+          saveDeck(playerDeck);
+          this.closeModal();
+          this.show('inv');
+          this.openPieceInfo(type);
+        },
+        {
+          fill,
+          stroke,
+          hover: can ? (inDeck ? 0x964050 : 0x3c8458) : fill,
+          size: '15px',
+          color: can ? '#ffffff' : '#8b93a5',
+        },
+      );
     reg(eb.box, 103);
     reg(eb.txt, 104);
+    const sellable = canSellPiece(type, owned, playerDeck, DECK_MIN, START),
+      sellValue = pieceSellValue(c.rarity),
+      sellLabel = !have ? 'Недоступна' : START.includes(type) ? 'Стартовая' : sellable ? `Продать · ${sellValue} жет.` : 'Нужна карта',
+      sb = makeButton(
+        this,
+        rx + 235,
+        buttonY,
+        150,
+        56,
+        sellLabel,
+        () => {
+          if (!sellable) return;
+          this.closeModal();
+          this.sellPiece(type);
+        },
+        {
+          fill: sellable ? 0x7a2f3a : 0x2a2f3d,
+          stroke: sellable ? 0xff8a8a : 0x4a5265,
+          hover: sellable ? 0x964050 : 0x2a2f3d,
+          size: '15px',
+          color: sellable ? '#ffffff' : '#8b93a5',
+        },
+      );
+    reg(sb.box, 103);
+    reg(sb.txt, 104);
     if (hasM) {
       const on = isMaster(type);
       const vb = makeButton(
         this,
-        rx + 322,
-        cy0 + 312,
-        230,
+        rx + 405,
+        buttonY,
+        150,
         56,
-        on ? 'Версия: мастерская' : 'Версия: обычная',
+        on ? 'Мастерская' : 'Обычная версия',
         () => {
           if (on) mastery.use.delete(type);
           else mastery.use.add(type);
@@ -2042,7 +2072,7 @@ class Lobby extends Phaser.Scene {
           fill: on ? 0x5a2a86 : 0x2a3144,
           stroke: on ? 0xe0a8ff : 0x8fd3ff,
           hover: on ? 0x6f35a3 : 0x3c4a6b,
-          size: '19px',
+          size: '14px',
         },
       );
       reg(vb.box, 103);
@@ -2050,13 +2080,13 @@ class Lobby extends Phaser.Scene {
     }
     const cb = makeButton(
       this,
-      hasM ? rx + 520 : rx + 470,
-      cy0 + 312,
-      hasM ? 180 : 220,
+      rx + (hasM ? 565 : 405),
+      buttonY,
+      150,
       56,
       'Закрыть',
       () => this.closeModal(),
-      { size: '24px' },
+      { size: '17px' },
     );
     reg(cb.box, 103);
     reg(cb.txt, 104);
@@ -2532,24 +2562,24 @@ class Lobby extends Phaser.Scene {
         stroke: '#171b22', strokeThickness: 3,
       }).setOrigin(0.5));
       quests.forEach((quest, index) => {
-        const y = 224 + index * 128,
+        const y = 216 + index * 94,
           status = passQuestStatus(seasonPass.quests, category, quest.id),
-          panel = this.add.rectangle(x, y + 48, 326, 112, 0x252c38).setStrokeStyle(3, status.complete && !status.claimed ? 0xd1ad63 : 0x4a5261);
+          panel = this.add.rectangle(x, y + 40, 326, 86, 0x252c38).setStrokeStyle(3, status.complete && !status.claimed ? 0xd1ad63 : 0x4a5261);
         add(panel);
-        add(this.add.text(x, y + 18, quest.title, {
-          fontFamily: 'Georgia, serif', fontSize: '17px', fontStyle: 'bold',
+        add(this.add.text(x, y + 10, quest.title, {
+          fontFamily: 'Georgia, serif', fontSize: '14px', fontStyle: 'bold',
           color: '#f1eadb', stroke: '#171b22', strokeThickness: 4,
           wordWrap: { width: 292 }, align: 'center',
         }).setOrigin(0.5));
-        add(this.add.text(x, y + 46, `${status.progress} / ${quest.target}   ·   +${quest.xp} XP`, {
-          fontFamily: 'Georgia, serif', fontSize: '14px', color: '#d7c9a8',
+        add(this.add.text(x, y + 31, `${status.progress} / ${quest.target}   ·   +${quest.xp} XP`, {
+          fontFamily: 'Georgia, serif', fontSize: '12px', color: '#d7c9a8',
           stroke: '#171b22', strokeThickness: 3,
         }).setOrigin(0.5));
         const barW = 270,
           ratio = Math.min(1, status.progress / quest.target);
-        add(this.add.rectangle(x, y + 64, barW, 7, 0x171b22));
-        if (ratio > 0) add(this.add.rectangle(x - barW / 2 + (barW * ratio) / 2, y + 64, barW * ratio, 4, status.complete ? 0x8cbf89 : 0x9c7846));
-        makeButton(this, x, y + 88, 144, 27,
+        add(this.add.rectangle(x, y + 46, barW, 5, 0x171b22));
+        if (ratio > 0) add(this.add.rectangle(x - barW / 2 + (barW * ratio) / 2, y + 46, barW * ratio, 3, status.complete ? 0x8cbf89 : 0x9c7846));
+        makeButton(this, x, y + 66, 144, 23,
           status.claimed ? 'ПОЛУЧЕНО' : status.complete ? 'ЗАБРАТЬ XP' : 'ВЫПОЛНЯЕТСЯ',
           () => this.claimPassQuest(category, quest.id),
           {
@@ -3218,6 +3248,8 @@ class Lobby extends Phaser.Scene {
     saveTokens();
     saveDeck(playerDeck);
     saveRecipes();
+    seasonPass.quests = recordPassEvent(seasonPass.quests, 'crafted', rec.res);
+    savePass();
     this.craftMsg =
       'Создано: ' +
       TYPES[rec.res].name +
@@ -3318,6 +3350,8 @@ class Lobby extends Phaser.Scene {
     this.busyBox = true;
     tokens -= BOX_COST;
     saveTokens();
+    seasonPass.quests = recordPassEvent(seasonPass.quests, 'crateOpened');
+    savePass();
     const t = weightedPick(ALL),
       isNew = !owned.has(t);
     owned.add(t);
@@ -3358,6 +3392,23 @@ class Lobby extends Phaser.Scene {
         }
       },
     });
+  }
+  sellPiece(type) {
+    if (!canSellPiece(type, owned, playerDeck, DECK_MIN, START)) {
+      SFX.play('deny');
+      return;
+    }
+    const value = pieceSellValue(TYPES[type].rarity);
+    owned.delete(type);
+    playerDeck = playerDeck.filter((piece) => piece !== type);
+    tokens += value;
+    saveOwned();
+    saveDeck(playerDeck);
+    saveTokens();
+    this.focus = null;
+    this.invMessage = `Продано: ${TYPES[type].name} · +${value} жетон${value === 1 ? '' : value < 5 ? 'а' : 'ов'}`;
+    SFX.play('reveal');
+    this.show('inv');
   }
   buildInv() {
     const c = this.content,
@@ -3446,9 +3497,9 @@ class Lobby extends Phaser.Scene {
     if (!this.focus) {
       add(
         this.add
-          .text(px, py, 'Нажмите на карту, чтобы открыть её характеристики и экипировать', {
+          .text(px, py, this.invMessage || 'Нажмите на карту, чтобы посмотреть её характеристики и действия', {
             fontSize: '22px',
-            color: '#9aa4b5',
+            color: this.invMessage ? '#ffe08a' : '#9aa4b5',
           })
           .setOrigin(0.5),
       );
@@ -4103,6 +4154,8 @@ class Main extends SoloEffects {
         if (this.challenger) {
           beaten.add(this.challenger.id);
           saveBeaten();
+          seasonPass.quests = recordPassEvent(seasonPass.quests, 'bossDefeated', this.challenger.id);
+          savePass();
         }
       }
       tokens += gain + tokB;
