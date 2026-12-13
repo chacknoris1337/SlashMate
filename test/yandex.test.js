@@ -132,7 +132,14 @@ test('Yandex Games initializes once and receives loading/gameplay lifecycle call
       ['cr_elo_v25', '500'],
       ['cr_tokens_v28', '20'],
       ['cr_owned_v28', '["knight"]'],
-      ['cr_season_pass_v1', JSON.stringify({ xp: 50, premium: false, claims: [], adClaimAt: 0 })],
+      ['cr_season_pass_v1', JSON.stringify({
+        xp: 50, premium: false, claims: [], adClaimAt: 0,
+        quests: {
+          dailyKey: '2026-01-05', dailyProgress: { 'daily-play-2': 1 }, dailyClaimed: [],
+          weeklyKey: '2026-01-05', weeklyProgress: { 'weekly-win-5': 2 }, weeklyClaimed: [],
+          seasonProgress: { 'season-win-30': 1 }, seasonClaimed: [],
+        },
+      })],
     ]);
     globalThis.window.localStorage = {
       getItem: (key) => localValues.has(key) ? localValues.get(key) : null,
@@ -148,7 +155,14 @@ test('Yandex Games initializes once and receives loading/gameplay lifecycle call
           cr_elo_v25: '650',
           cr_tokens_v28: '12',
           cr_owned_v28: '["pawn"]',
-          cr_season_pass_v1: JSON.stringify({ xp: 100, premium: true, claims: ['f1'], adClaimAt: 0 }),
+          cr_season_pass_v1: JSON.stringify({
+            xp: 100, premium: true, claims: ['f1'], adClaimAt: 0,
+            quests: {
+              dailyKey: '2026-01-05', dailyProgress: { 'daily-win-1': 1 }, dailyClaimed: ['daily-win-1'],
+              weeklyKey: '2026-01-05', weeklyProgress: { 'weekly-play-10': 3 }, weeklyClaimed: [],
+              seasonProgress: { 'season-play-80': 4 }, seasonClaimed: ['season-win-30'],
+            },
+          }),
         },
       },
     };
@@ -159,6 +173,16 @@ test('Yandex Games initializes once and receives loading/gameplay lifecycle call
     assert.deepEqual(JSON.parse(localValues.get('cr_owned_v28')), ['pawn', 'knight']);
     assert.deepEqual(JSON.parse(localValues.get('cr_season_pass_v1')), {
       xp: 100, premium: true, claims: ['f1'], adClaimAt: 0,
+      quests: {
+        dailyKey: '2026-01-05',
+        dailyProgress: { 'daily-play-2': 1, 'daily-win-1': 1 },
+        dailyClaimed: ['daily-win-1'],
+        weeklyKey: '2026-01-05',
+        weeklyProgress: { 'weekly-win-5': 2, 'weekly-play-10': 3 },
+        weeklyClaimed: [],
+        seasonProgress: { 'season-win-30': 1, 'season-play-80': 4 },
+        seasonClaimed: ['season-win-30'],
+      },
     });
     localValues.set('cr_tokens_v28', '25');
     assert.equal(await flushYandexCloudSave(true), true);

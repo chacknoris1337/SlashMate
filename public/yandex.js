@@ -135,6 +135,29 @@ function mergeJsonArrayValues(localValue, cloudValue) {
   return JSON.stringify([...new Set([...(Array.isArray(cloud) ? cloud : []), ...(Array.isArray(local) ? local : [])])]);
 }
 
+function mergeQuestMap(a = {}, b = {}) {
+  const merged = {};
+  for (const key of new Set([...Object.keys(a || {}), ...Object.keys(b || {})]))
+    merged[key] = Math.max(Number(a?.[key]) || 0, Number(b?.[key]) || 0);
+  return merged;
+}
+
+function mergeQuestPeriod(local, cloud, periodKey, progressKey, claimedKey) {
+  const localPeriod = typeof local?.[periodKey] === 'string' ? local[periodKey] : '';
+  const cloudPeriod = typeof cloud?.[periodKey] === 'string' ? cloud[periodKey] : '';
+  const selected = localPeriod >= cloudPeriod ? local : cloud;
+  const samePeriod = localPeriod && localPeriod === cloudPeriod;
+  return {
+    [periodKey]: selected?.[periodKey] || '',
+    [progressKey]: samePeriod
+      ? mergeQuestMap(local?.[progressKey], cloud?.[progressKey])
+      : { ...(selected?.[progressKey] || {}) },
+    [claimedKey]: samePeriod
+      ? [...new Set([...(local?.[claimedKey] || []), ...(cloud?.[claimedKey] || [])])]
+      : [...(selected?.[claimedKey] || [])],
+  };
+}
+
 function mergeLegacyCloudValues(local, cloud) {
   const merged = { ...cloud, ...local };
   const maxKeys = ['cr_wins_v22', 'cr_elo_v25', 'cr_tokens_v28', 'cr_crystals_v1', 'cr_eloclaim_v28'];
@@ -163,11 +186,23 @@ function mergeLegacyCloudValues(local, cloud) {
   if (local['cr_season_pass_v1'] !== undefined || cloud['cr_season_pass_v1'] !== undefined) {
     const a = parseCloudJson(local['cr_season_pass_v1']) || {};
     const b = parseCloudJson(cloud['cr_season_pass_v1']) || {};
+    const localQuests = a.quests && typeof a.quests === 'object' ? a.quests : {};
+    const cloudQuests = b.quests && typeof b.quests === 'object' ? b.quests : {};
+    const hasQuests = Object.keys(localQuests).length || Object.keys(cloudQuests).length;
+    const quests = hasQuests
+      ? {
+          ...mergeQuestPeriod(localQuests, cloudQuests, 'dailyKey', 'dailyProgress', 'dailyClaimed'),
+          ...mergeQuestPeriod(localQuests, cloudQuests, 'weeklyKey', 'weeklyProgress', 'weeklyClaimed'),
+          seasonProgress: mergeQuestMap(localQuests.seasonProgress, cloudQuests.seasonProgress),
+          seasonClaimed: [...new Set([...(cloudQuests.seasonClaimed || []), ...(localQuests.seasonClaimed || [])])],
+        }
+      : undefined;
     merged['cr_season_pass_v1'] = JSON.stringify({
       xp: Math.max(Number(a.xp) || 0, Number(b.xp) || 0),
       premium: a.premium === true || b.premium === true,
       claims: [...new Set([...(Array.isArray(b.claims) ? b.claims : []), ...(Array.isArray(a.claims) ? a.claims : [])])],
       adClaimAt: Math.max(Number(a.adClaimAt) || 0, Number(b.adClaimAt) || 0),
+      ...(quests ? { quests } : {}),
     });
   }
   return merged;

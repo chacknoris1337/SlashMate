@@ -4,26 +4,30 @@ import {
   AD_CRYSTAL_REWARD,
   PASS_CRYSTAL_COST,
   PASS_MAX_LEVEL,
+  PASS_QUESTS,
   PASS_REWARDS,
   PASS_XP_PER_LEVEL,
+  claimPassQuest,
+  normalizePassQuests,
   passLevel,
+  passQuestStatus,
   passRewardStatus,
+  recordPassMatch,
   rollAstralReward,
 } from "../public/economy.js";
 
-test("season pass has balanced, reduced reward tracks and bounded level progression", () => {
+test("60-tier pass caps progression and puts the Amazon on the final free tier", () => {
+  assert.equal(PASS_MAX_LEVEL, 60);
   assert.equal(PASS_REWARDS.free.length, PASS_MAX_LEVEL);
   assert.equal(PASS_REWARDS.premium.length, PASS_MAX_LEVEL);
-  const largestFreeReward = Math.max(...PASS_REWARDS.free.map((reward) => reward.amount));
-  const largestPremiumReward = Math.max(...PASS_REWARDS.premium.map((reward) => reward.amount));
-  assert.ok(largestFreeReward <= 55, "free-pass payouts stay modest");
-  assert.ok(largestPremiumReward <= 130, "premium-pass payouts are capped after rebalance");
+  assert.deepEqual(PASS_REWARDS.free.at(-1), { level: 60, kind: "piece", amount: "amazon" });
   assert.equal(passLevel(0), 0);
   assert.equal(passLevel(PASS_XP_PER_LEVEL - 1), 0);
   assert.equal(passLevel(PASS_XP_PER_LEVEL), 1);
   assert.equal(passLevel(PASS_MAX_LEVEL * PASS_XP_PER_LEVEL + 500), PASS_MAX_LEVEL);
   assert.ok(PASS_CRYSTAL_COST > 0);
   assert.ok(AD_CRYSTAL_REWARD > 0);
+  assert.ok(PASS_REWARDS.free.filter((reward) => reward.kind === "astral").length < 6);
 });
 
 test("reward cards map free/premium tracks to claimable, locked, and claimed states", () => {
@@ -39,10 +43,30 @@ test("reward cards map free/premium tracks to claimable, locked, and claimed sta
   assert.equal(passRewardStatus("unknown", 0, pass), "missing");
 });
 
-test("Astral Cache loot rolls remain within rarity-specific reward ranges", () => {
-  const common = rollAstralReward(() => 0);
-  assert.deepEqual(common, { rarity: "Искра", kind: "crystals", amount: 3 });
+test("daily, weekly and season quests progress from completed matches and pay XP once when claimed", () => {
+  const monday = Date.UTC(2026, 0, 5, 12);
+  let quests = normalizePassQuests(null, monday);
+  quests = recordPassMatch(quests, true, monday);
+  assert.equal(passQuestStatus(quests, "daily", "daily-play-2", monday).progress, 1);
+  assert.equal(passQuestStatus(quests, "daily", "daily-win-1", monday).complete, true);
+  assert.equal(passQuestStatus(quests, "season", "season-win-30", monday).progress, 1);
+  quests = recordPassMatch(quests, false, monday);
+  assert.equal(passQuestStatus(quests, "daily", "daily-play-2", monday).complete, true);
+  const reward = claimPassQuest(quests, "daily", "daily-play-2", monday);
+  assert.equal(reward.xp, PASS_QUESTS.daily[0].xp);
+  assert.equal(claimPassQuest(reward.quests, "daily", "daily-play-2", monday), null);
+
+  const nextDay = monday + 24 * 60 * 60 * 1000;
+  assert.equal(passQuestStatus(reward.quests, "daily", "daily-play-2", nextDay).progress, 0);
+  assert.equal(passQuestStatus(reward.quests, "weekly", "weekly-play-10", nextDay).progress, 2);
+  assert.equal(passQuestStatus(reward.quests, "season", "season-win-30", nextDay).progress, 1);
+  const nextMonday = monday + 7 * 24 * 60 * 60 * 1000;
+  assert.equal(passQuestStatus(reward.quests, "weekly", "weekly-play-10", nextMonday).progress, 0);
+  assert.equal(passQuestStatus(reward.quests, "season", "season-win-30", nextMonday).progress, 1);
+});
+
+test("Astral Cache rewards are smaller than the former high-yield ranges", () => {
+  assert.deepEqual(rollAstralReward(() => 0), { rarity: "Искра", kind: "crystals", amount: 1 });
   const values = [0.99, 0, 0.99];
-  const highest = rollAstralReward(() => values.shift());
-  assert.deepEqual(highest, { rarity: "Пульсар", kind: "crystals", amount: 60 });
+  assert.deepEqual(rollAstralReward(() => values.shift()), { rarity: "Пульсар", kind: "crystals", amount: 22 });
 });
