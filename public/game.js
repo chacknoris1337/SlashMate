@@ -58,8 +58,13 @@ import {
   PASS_REWARDS,
   PASS_XP_PER_LEVEL,
   PASS_CRYSTAL_COST,
+  PASS_QUESTS,
+  claimPassQuest,
+  normalizePassQuests,
   passLevel,
+  passQuestStatus,
   passRewardStatus,
+  recordPassMatch,
   rollAstralReward,
 } from './economy.js';
 
@@ -289,10 +294,11 @@ function loadPass() {
         premium: data.premium === true,
         claims: Array.isArray(data.claims) ? data.claims.filter((value) => typeof value === 'string') : [],
         adClaimAt: Math.max(0, Number(data.adClaimAt) || 0),
+        quests: normalizePassQuests(data.quests),
       };
     }
   } catch {}
-  return { xp: 0, premium: false, claims: [], adClaimAt: 0 };
+  return { xp: 0, premium: false, claims: [], adClaimAt: 0, quests: normalizePassQuests(null) };
 }
 let seasonPass = loadPass();
 function savePass() {
@@ -943,6 +949,8 @@ class Lobby extends Phaser.Scene {
     this._lastTab = null;
     this.shopMode = 'box';
     this.passPage = 0;
+    this.passMode = 'rewards';
+    this.astralReveal = null;
     this.craftMsg = '';
     this.craftSel = [];
     this.scrollY = 0;
@@ -2050,13 +2058,15 @@ class Lobby extends Phaser.Scene {
     reg(cb.txt, 104);
   }
   buildPass() {
+    if (this.passMode === 'quests') return this.buildPassQuests();
     const c = this.content,
       add = (o) => {
         c.add(o);
         return o;
       },
       level = passLevel(seasonPass.xp),
-      page = Phaser.Math.Clamp(this.passPage || 0, 0, 2),
+      maxPage = Math.ceil(PASS_MAX_LEVEL / 4) - 1,
+      page = Phaser.Math.Clamp(this.passPage || 0, 0, maxPage),
       firstTier = page * 4,
       progress = Phaser.Math.Clamp(seasonPass.xp / (PASS_MAX_LEVEL * PASS_XP_PER_LEVEL), 0, 1),
       trackX = [350, 566, 782, 998],
@@ -2084,7 +2094,7 @@ class Lobby extends Phaser.Scene {
 
     // Season branding and XP bar.
     add(
-      this.add.text(274, 29, 'КОРОЛЕВСКИЙ ГАМБИТ', {
+      this.add.text(274, 29, 'АСТРАЛЬНЫЙ СЕЗОН · 60 УРОВНЕЙ', {
         fontFamily: 'Georgia, serif',
         fontSize: '31px',
         fontStyle: 'bold',
@@ -2094,7 +2104,7 @@ class Lobby extends Phaser.Scene {
       }),
     );
     add(
-      this.add.text(278, 57, 'СЕЗОН 01 · ШАХМАТНЫЙ ПУТЬ', {
+      this.add.text(278, 57, 'ЕЖЕДНЕВНЫЕ · НЕДЕЛЬНЫЕ · СЕЗОННЫЕ КВЕСТЫ', {
         fontFamily: 'Georgia, serif',
         fontSize: '17px',
         color: '#c7ced9',
@@ -2142,6 +2152,11 @@ class Lobby extends Phaser.Scene {
         strokeThickness: 4,
       }).setOrigin(1, 0.5),
     );
+
+    makeButton(this, 1110, 153, 132, 34, 'КВЕСТЫ', () => {
+      this.passMode = 'quests';
+      this.show('pass');
+    }, { fill: 0x40566b, hover: 0x51687e, stroke: 0x9a8055, size: '15px', parent: c });
 
     // Premium ticket panel.
     add(
@@ -2238,7 +2253,7 @@ class Lobby extends Phaser.Scene {
     add(freeTicket);
     add(this.add.image(118, 469, 'white_king').setDisplaySize(55, 55).setAlpha(0.9));
     add(
-      this.add.text(118, 538, 'ОПЫТ ЗА КАЖДЫЙ МАТЧ', {
+      this.add.text(118, 538, 'ОПЫТ ТОЛЬКО ЗА КВЕСТЫ', {
         fontFamily: 'Georgia, serif',
         fontSize: '14px',
         color: '#c7ced9',
@@ -2280,9 +2295,9 @@ class Lobby extends Phaser.Scene {
       this.show('pass');
     }, { fill: page === 0 ? 0x292d34 : 0x4a5261, stroke: 0x8b7552, size: '34px', parent: c });
     makeButton(this, 1165, nodeY, 42, 46, '›', () => {
-      this.passPage = Math.min(2, page + 1);
+      this.passPage = Math.min(maxPage, page + 1);
       this.show('pass');
-    }, { fill: page === 2 ? 0x292d34 : 0x4a5261, stroke: 0x8b7552, size: '34px', parent: c });
+    }, { fill: page === maxPage ? 0x292d34 : 0x4a5261, stroke: 0x8b7552, size: '34px', parent: c });
     add(
       this.add.text(758, 452, `НАГРАДЫ ${firstTier + 1}–${Math.min(firstTier + 4, PASS_MAX_LEVEL)} ИЗ ${PASS_MAX_LEVEL}`, {
         fontFamily: 'Georgia, serif',
@@ -2294,6 +2309,10 @@ class Lobby extends Phaser.Scene {
     );
 
     const drawRewardIcon = (x, y, reward) => {
+      if (reward.kind === 'piece') {
+        add(this.add.image(x, y, 'white_' + reward.amount).setDisplaySize(58, 58));
+        return;
+      }
       const g = this.add.graphics();
       if (reward.kind === 'crystals') {
         const gem = (gx, gy, size, color) => {
@@ -2361,7 +2380,11 @@ class Lobby extends Phaser.Scene {
         unlocked = status === 'claimable',
         color = isPremium ? 0x7d8791 : 0xc3ad82,
         darkColor = isPremium ? 0x303a47 : 0x4c4033,
-        label = reward.kind === 'astral' ? 'АСТРАЛЬНЫЙ СУНДУК' : `+${reward.amount} ${reward.kind === 'crystals' ? 'КРИСТАЛЛОВ' : 'ЖЕТОНОВ'}`;
+        label = reward.kind === 'astral'
+          ? 'АСТРАЛЬНЫЙ СУНДУК'
+          : reward.kind === 'piece'
+            ? 'АМАЗОНКА'
+            : `+${reward.amount} ${reward.kind === 'crystals' ? 'КРИСТАЛЛОВ' : 'ЖЕТОНОВ'}`;
       const cardFrame = this.add
         .rectangle(x, y + cardH / 2, 190, cardH, darkColor)
         .setStrokeStyle(5, 0x171b22)
@@ -2432,6 +2455,7 @@ class Lobby extends Phaser.Scene {
 
     for (let col = 0; col < 4; col++) {
       const tierIndex = firstTier + col;
+      if (tierIndex >= PASS_MAX_LEVEL) continue;
       renderCard(tierIndex, col, 'p', PASS_REWARDS.premium[tierIndex], premiumY, 180);
       renderCard(tierIndex, col, 'f', PASS_REWARDS.free[tierIndex], freeY, 154);
     }
@@ -2460,6 +2484,157 @@ class Lobby extends Phaser.Scene {
           this._premiumRestore = false;
         });
     }
+    if (this.astralReveal) this.showAstralChestReveal();
+  }
+  buildPassQuests() {
+    const c = this.content,
+      add = (object) => { c.add(object); return object; },
+      columns = [285, 640, 995],
+      categories = [
+        ['daily', 'ЕЖЕДНЕВНЫЕ', 'Сбрасываются ежедневно'],
+        ['weekly', 'ЕЖЕНЕДЕЛЬНЫЕ', 'Сбрасываются каждый понедельник'],
+        ['season', 'НА ВЕСЬ ПРОПУСК', 'Прогресс сохраняется до конца сезона'],
+      ];
+    add(this.add.rectangle(W / 2, (H - 90) / 2, W, H - 90, 0x171b22));
+    add(this.add.rectangle(W / 2, 78, W - 80, 118, 0x263345).setStrokeStyle(3, 0x59677a));
+    add(this.add.text(78, 34, 'КВЕСТЫ БОЕВОГО ПРОПУСКА', {
+      fontFamily: 'Georgia, serif', fontSize: '29px', fontStyle: 'bold',
+      color: '#e7dfca', stroke: '#171b22', strokeThickness: 6,
+    }));
+    add(this.add.text(80, 72, `60 уровней · ${PASS_XP_PER_LEVEL} опыта за уровень · опыт даётся только за квесты`, {
+      fontFamily: 'Georgia, serif', fontSize: '17px', color: '#c7ced9',
+      stroke: '#171b22', strokeThickness: 4,
+    }));
+    add(this.add.text(80, 115, `Уровень ${passLevel(seasonPass.xp)} / ${PASS_MAX_LEVEL}   ·   ${seasonPass.xp} / ${PASS_MAX_LEVEL * PASS_XP_PER_LEVEL} XP`, {
+      fontFamily: 'Georgia, serif', fontSize: '17px', color: '#d7c9a8',
+      stroke: '#171b22', strokeThickness: 4,
+    }));
+    makeButton(this, 1110, 148, 150, 36, 'НАГРАДЫ', () => {
+      this.passMode = 'rewards';
+      this.show('pass');
+    }, { fill: 0x40566b, hover: 0x51687e, stroke: 0x9a8055, size: '15px', parent: c });
+
+    for (let column = 0; column < categories.length; column++) {
+      const [category, heading, subtitle] = categories[column],
+        x = columns[column],
+        quests = PASS_QUESTS[category];
+      add(this.add.text(x, 174, heading, {
+        fontFamily: 'Georgia, serif', fontSize: '19px', fontStyle: 'bold',
+        color: category === 'season' ? '#d9b7ff' : '#e7dfca',
+        stroke: '#171b22', strokeThickness: 5,
+      }).setOrigin(0.5));
+      add(this.add.text(x, 198, subtitle, {
+        fontFamily: 'Georgia, serif', fontSize: '12px', color: '#aeb8c6',
+        stroke: '#171b22', strokeThickness: 3,
+      }).setOrigin(0.5));
+      quests.forEach((quest, index) => {
+        const y = 224 + index * 128,
+          status = passQuestStatus(seasonPass.quests, category, quest.id),
+          panel = this.add.rectangle(x, y + 48, 326, 112, 0x252c38).setStrokeStyle(3, status.complete && !status.claimed ? 0xd1ad63 : 0x4a5261);
+        add(panel);
+        add(this.add.text(x, y + 18, quest.title, {
+          fontFamily: 'Georgia, serif', fontSize: '17px', fontStyle: 'bold',
+          color: '#f1eadb', stroke: '#171b22', strokeThickness: 4,
+          wordWrap: { width: 292 }, align: 'center',
+        }).setOrigin(0.5));
+        add(this.add.text(x, y + 46, `${status.progress} / ${quest.target}   ·   +${quest.xp} XP`, {
+          fontFamily: 'Georgia, serif', fontSize: '14px', color: '#d7c9a8',
+          stroke: '#171b22', strokeThickness: 3,
+        }).setOrigin(0.5));
+        const barW = 270,
+          ratio = Math.min(1, status.progress / quest.target);
+        add(this.add.rectangle(x, y + 64, barW, 7, 0x171b22));
+        if (ratio > 0) add(this.add.rectangle(x - barW / 2 + (barW * ratio) / 2, y + 64, barW * ratio, 4, status.complete ? 0x8cbf89 : 0x9c7846));
+        makeButton(this, x, y + 88, 144, 27,
+          status.claimed ? 'ПОЛУЧЕНО' : status.complete ? 'ЗАБРАТЬ XP' : 'ВЫПОЛНЯЕТСЯ',
+          () => this.claimPassQuest(category, quest.id),
+          {
+            fill: status.claimed ? 0x49634c : status.complete ? 0x9b7847 : 0x3c3a36,
+            hover: status.complete && !status.claimed ? 0xb28d55 : 0x3c3a36,
+            stroke: status.claimed ? 0x9ba783 : 0x282724,
+            size: '13px', color: '#ffffff', tstroke: '#282724', ts: 3, parent: c,
+          },
+        );
+      });
+    }
+    if (this.passMessage) add(this.add.text(W / 2, 607, this.passMessage, {
+      fontFamily: 'Georgia, serif', fontSize: '15px', color: '#ffe08a',
+      stroke: '#171b22', strokeThickness: 4,
+    }).setOrigin(0.5));
+  }
+  claimPassQuest(category, questId) {
+    const result = claimPassQuest(seasonPass.quests, category, questId);
+    if (!result) {
+      this.passMessage = 'Квест ещё не выполнен или награда уже получена';
+      SFX.play('deny');
+      this.show('pass');
+      return;
+    }
+    seasonPass.quests = result.quests;
+    awardPassXp(result.xp);
+    this.passMessage = `Квест завершён: +${result.xp} XP`;
+    SFX.play('reveal');
+    this.show('pass');
+  }
+  showAstralChestReveal() {
+    const prize = this.astralReveal;
+    if (!prize) return;
+    this.astralReveal = null;
+    const root = this.add.container(0, 0),
+      add = (object) => { root.add(object); return object; },
+      veil = this.add.rectangle(W / 2, H / 2, 1800, 1000, 0x090d18, 0.88).setInteractive();
+    this.content.add(root);
+    add(veil);
+    add(this.add.rectangle(W / 2, H / 2, 620, 510, 0x202938).setStrokeStyle(4, 0x9a8055));
+    const title = add(this.add.text(W / 2, 145, 'АСТРАЛЬНЫЙ СУНДУК', {
+      fontFamily: 'Georgia, serif', fontSize: '30px', fontStyle: 'bold',
+      color: '#f2dfb4', stroke: '#171b22', strokeThickness: 7,
+    }).setOrigin(0.5).setAlpha(0));
+    const aura = add(this.add.circle(W / 2, 346, 114, 0x9f75e8, 0.14).setStrokeStyle(3, 0xd8c2ff, 0.8));
+    const chest = this.add.container(W / 2, 352);
+    root.add(chest);
+    const body = this.add.graphics();
+    body.fillStyle(0x7a4d31, 1); body.lineStyle(5, 0x35251d, 1);
+    body.fillRoundedRect(-96, -8, 192, 103, 12); body.strokeRoundedRect(-96, -8, 192, 103, 12);
+    body.fillStyle(0xd7a943, 1); body.fillRect(-68, -5, 18, 94); body.fillRect(50, -5, 18, 94);
+    body.lineStyle(3, 0x694617, 1); body.strokeRect(-68, -5, 18, 94); body.strokeRect(50, -5, 18, 94);
+    chest.add(body);
+    const lid = this.add.container(0, -48), lidArt = this.add.graphics();
+    lidArt.fillStyle(0x9a673d, 1); lidArt.lineStyle(5, 0x35251d, 1);
+    lidArt.fillRoundedRect(-104, -25, 208, 54, 14); lidArt.strokeRoundedRect(-104, -25, 208, 54, 14);
+    lidArt.fillStyle(0xd7a943, 1); lidArt.fillRect(-66, -22, 18, 48); lidArt.fillRect(48, -22, 18, 48);
+    lid.add(lidArt); chest.add(lid);
+    const rewardText = prize.kind === 'crystals'
+      ? `+${prize.amount} КРИСТАЛЛ${prize.amount === 1 ? '' : prize.amount < 5 ? 'А' : 'ОВ'}`
+      : `+${prize.amount} ЖЕТОНОВ`;
+    const rewardLabel = add(this.add.text(W / 2, 475, `${prize.rarity} · ${rewardText}`, {
+      fontFamily: 'Georgia, serif', fontSize: '22px', fontStyle: 'bold',
+      color: '#e5d7ff', stroke: '#171b22', strokeThickness: 6,
+    }).setOrigin(0.5).setAlpha(0));
+    const stars = [];
+    for (let i = 0; i < 10; i++) {
+      const angle = (Math.PI * 2 * i) / 10,
+        star = this.add.star(W / 2, 340, 4, 5, 11, 0xffd166).setAlpha(0);
+      add(star); stars.push({ star, angle });
+    }
+    this.tweens.add({ targets: chest, y: 326, duration: 480, yoyo: true, repeat: 1, ease: 'Sine.easeInOut' });
+    this.tweens.add({ targets: aura, scale: 1.16, alpha: 0.28, duration: 620, yoyo: true, repeat: 2, ease: 'Sine.easeInOut' });
+    this.tweens.add({
+      targets: lid, y: -108, angle: -12, duration: 420, delay: 450, ease: 'Back.easeOut',
+      onStart: () => SFX.play('reveal'),
+    });
+    stars.forEach(({ star, angle }) => {
+      this.tweens.add({
+        targets: star,
+        x: W / 2 + Math.cos(angle) * 190,
+        y: 340 + Math.sin(angle) * 135,
+        alpha: 1, scale: 1.2, duration: 550, delay: 500, yoyo: true, ease: 'Cubic.easeOut',
+      });
+    });
+    this.tweens.add({ targets: [title, rewardLabel], alpha: 1, duration: 360, delay: 620 });
+    makeButton(this, W / 2, 565, 190, 42, 'ПРОДОЛЖИТЬ', () => {
+      this.show('pass');
+    }, { fill: 0x7a5bad, hover: 0x9271ca, stroke: 0xd8c2ff, size: '17px', parent: root });
   }
   claimPassReward(track, index) {
     const reward = PASS_REWARDS[track === "p" ? "premium" : "free"]?.[index],
@@ -2486,20 +2661,25 @@ class Lobby extends Phaser.Scene {
       crystals += reward.amount;
       saveCrystals();
       this.passMessage = `Получено ${reward.amount} кристаллов`;
+    } else if (reward.kind === "piece") {
+      owned.add(reward.amount);
+      saveOwned();
+      this.passMessage = `Новая фигура: ${TYPES[reward.amount]?.name || reward.amount}`;
     } else {
       const prize = rollAstralReward();
+      prize.amount *= reward.amount;
       if (prize.kind === "crystals") {
-        crystals += prize.amount * reward.amount;
+        crystals += prize.amount;
         saveCrystals();
       } else {
-        tokens += prize.amount * reward.amount;
+        tokens += prize.amount;
         saveTokens();
       }
-      this.passMessage = `Астральный сундук · ${prize.rarity}: +${prize.amount * reward.amount} ${prize.kind === "crystals" ? "кристаллов" : "жетонов"}`;
-      this.cameras.main.flash(180, 155, 115, 255);
+      this.astralReveal = prize;
+      SFX.play("crate");
     }
     savePass();
-    SFX.play("reveal");
+    if (reward.kind !== "astral") SFX.play("reveal");
     this.show("pass");
   }
   unlockPremiumWithCrystals() {
@@ -3896,7 +4076,9 @@ class Main extends SoloEffects {
     if (this.net && !cz && !repeated && window.YaGames) void submitYandexElo(elo);
     const real = elo - oldElo;
     if (!cz && !repeated) {
-      awardPassXp(won ? 45 : 25);
+      // Matches advance pass quests only; pass XP is awarded exclusively when a quest is claimed.
+      seasonPass.quests = recordPassMatch(seasonPass.quests, won);
+      savePass();
       if (won) {
         wins++;
         saveWins(wins);

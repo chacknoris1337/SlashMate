@@ -103,8 +103,13 @@ function drawNewPiece(x, type, fill, line) {
     stroke(() => { x.moveTo(109,112); x.quadraticCurveTo(137,97,153,111); x.quadraticCurveTo(159,118,151,124); }, 5);
     base();
   } else if (type === 'berolina') {
-    pawn();
-    stroke(() => { x.moveTo(105,98); x.lineTo(145,106); x.lineTo(128,115); x.lineTo(142,122); }, 5);
+    body();
+    x.beginPath(); x.arc(90, 82, 33, 0, Math.PI * 2); fs();
+    path(() => {
+      x.moveTo(61, 22); x.lineTo(119, 22); x.lineTo(125, 45); x.lineTo(105, 60);
+      x.lineTo(90, 52); x.lineTo(75, 60); x.lineTo(55, 45);
+    });
+    base();
   } else if (type === 'torpedo') {
     x.save(); x.translate(90,82); x.rotate(-.18);
     path(() => { x.moveTo(-18,55); x.lineTo(-16,-25); x.quadraticCurveTo(0,-52,16,-25); x.lineTo(18,55); });
@@ -138,81 +143,45 @@ function drawPiece(x, type, fill, line) {
     x.closePath();
     fs();
   };
-  if (
-    type === 'pawn' ||
-    type === 'peasant' ||
-    type === 'soldier' ||
-    type === 'stonegen' ||
-    type === 'clone' ||
-    type === 'angel' ||
-    type === 'sergeant'
-  ) {
+  const pawnBody = () => {
     x.beginPath();
     x.moveTo(76, 86);
-    x.bezierCurveTo(72, 112, 64, 130, 54, 148);
-    x.lineTo(126, 148);
-    x.bezierCurveTo(116, 130, 108, 112, 104, 86);
-    x.closePath();
-    fs();
-    x.beginPath();
-    x.roundRect(64, 76, 52, 13, 6);
-    fs();
-    if (type === 'clone') {
-      x.fillStyle = line;
-      x.strokeStyle = fill;
-    }
-    x.beginPath();
-    x.arc(90, 52, 22, 0, Math.PI * 2);
-    fs();
-    if (type === 'clone') {
-      x.fillStyle = fill;
-      x.strokeStyle = line;
-    }
+    x.bezierCurveTo(73, 112, 64, 132, 52, 148);
+    x.lineTo(128, 148);
+    x.bezierCurveTo(116, 132, 107, 112, 104, 86);
+    x.closePath(); fs();
+  };
+  if (type === 'pawn' || type === 'clone' || type === 'angel') {
+    pawnBody();
+    x.beginPath(); x.roundRect(64, 76, 52, 13, 6); fs();
+    if (type === 'clone') { x.fillStyle = line; x.strokeStyle = fill; }
+    x.beginPath(); x.arc(90, 52, 22, 0, Math.PI * 2); fs();
+    if (type === 'clone') { x.fillStyle = fill; x.strokeStyle = line; }
     base();
-    if (type === 'stonegen' || type === 'sergeant') {
-      x.beginPath();
-      x.moveTo(88, 66);
-      x.lineTo(170, 66);
-      x.lineTo(170, 112);
-      x.quadraticCurveTo(170, 148, 129, 172);
-      x.quadraticCurveTo(88, 148, 88, 112);
-      x.closePath();
-      fs();
-      x.lineWidth = 4;
-      x.beginPath();
-      x.moveTo(129, 72);
-      x.lineTo(129, 166);
-      x.moveTo(94, 106);
-      x.lineTo(164, 106);
-      x.stroke();
-      x.lineWidth = 6;
-      x.beginPath();
-      x.arc(129, 106, 11, 0, Math.PI * 2);
-      fs();
-    }
-    if (type === 'peasant') {
-      x.beginPath();
-      x.ellipse(90, 38, 36, 9, 0, 0, Math.PI * 2);
-      fs();
-      x.beginPath();
-      x.moveTo(70, 38);
-      x.lineTo(90, 8);
-      x.lineTo(110, 38);
-      x.closePath();
-      fs();
-    }
-    if (type === 'soldier' || type === 'sergeant') {
-      x.beginPath();
-      x.arc(90, 50, 26, Math.PI, 0);
-      x.closePath();
-      fs();
-      x.beginPath();
-      x.roundRect(60, 46, 60, 10, 4);
-      fs();
-      x.beginPath();
-      x.roundRect(86, 14, 8, 16, 3);
-      fs();
-    }
+  } else if (type === 'peasant') {
+    pawnBody(); base();
+    x.beginPath(); x.ellipse(90, 38, 36, 9, 0, 0, Math.PI * 2); fs();
+    x.beginPath(); x.moveTo(70, 38); x.lineTo(90, 8); x.lineTo(110, 38); x.closePath(); fs();
+  } else if (type === 'soldier') {
+    pawnBody(); base();
+    // A tall, flat-sided cap sits directly on a broad, squared brim.
+    x.beginPath(); x.moveTo(68, 20); x.lineTo(112, 20); x.lineTo(112, 88); x.lineTo(68, 88); x.closePath(); fs();
+    x.beginPath(); x.moveTo(44, 84); x.lineTo(136, 84); x.lineTo(136, 111); x.lineTo(44, 111); x.closePath(); fs();
+  } else if (type === 'stonegen') {
+    pawnBody(); base();
+    // Dome, armored faceplate, and a projecting lower jaw read as one stone helm.
+    x.beginPath(); x.moveTo(57, 66); x.arc(90, 66, 33, Math.PI, 0); x.lineTo(123, 82); x.lineTo(57, 82); x.closePath(); fs();
+    x.beginPath(); x.moveTo(57, 69); x.lineTo(123, 69); x.lineTo(138, 97);
+    x.lineTo(119, 120); x.lineTo(61, 120); x.lineTo(42, 97); x.closePath(); fs();
+    x.beginPath(); x.moveTo(48, 97); x.lineTo(132, 97); x.stroke();
+    x.beginPath(); x.moveTo(59, 121); x.lineTo(121, 121); x.lineTo(116, 132); x.lineTo(64, 132); x.closePath(); fs();
+  } else if (type === 'sergeant') {
+    pawnBody(); base();
+    // Three upright crest blades frame a squared officer's cap.
+    x.beginPath(); x.moveTo(64, 91); x.lineTo(44, 29); x.lineTo(72, 20); x.lineTo(89, 91); x.closePath(); fs();
+    x.beginPath(); x.moveTo(75, 91); x.lineTo(75, 17); x.lineTo(105, 17); x.lineTo(105, 91); x.closePath(); fs();
+    x.beginPath(); x.moveTo(91, 91); x.lineTo(108, 20); x.lineTo(136, 29); x.lineTo(116, 91); x.closePath(); fs();
+    x.beginPath(); x.moveTo(43, 84); x.lineTo(137, 84); x.lineTo(137, 111); x.lineTo(43, 111); x.closePath(); fs();
   }
   if (type === 'angel') {
     x.beginPath();
@@ -250,35 +219,29 @@ function drawPiece(x, type, fill, line) {
       x.lineTo(135, 80); x.lineTo(158, 91); x.lineTo(128, 96); x.closePath();
       fs();
     }
-    // Side-profile horse: long muzzle, one upright ear, curved neck and mane.
+    // Clear left-facing profile: one muzzle, one eye, and a single upright ear.
     x.beginPath();
-    x.moveTo(55, 145);
-    x.quadraticCurveTo(61, 119, 78, 101);
-    x.quadraticCurveTo(89, 90, 88, 80);
-    x.lineTo(69, 76);
-    x.quadraticCurveTo(57, 74, 50, 67);
-    x.lineTo(37, 63);
-    x.quadraticCurveTo(43, 54, 59, 56);
-    x.lineTo(65, 39);
-    x.lineTo(78, 51);
-    x.quadraticCurveTo(91, 44, 102, 50);
-    x.lineTo(111, 37);
-    x.lineTo(116, 55);
-    x.quadraticCurveTo(129, 60, 131, 74);
-    x.lineTo(144, 82);
-    x.lineTo(132, 91);
-    x.quadraticCurveTo(120, 95, 112, 87);
-    x.quadraticCurveTo(108, 103, 120, 116);
-    x.quadraticCurveTo(133, 128, 138, 145);
+    x.moveTo(49, 145);
+    x.quadraticCurveTo(54, 119, 72, 103);
+    x.quadraticCurveTo(85, 91, 82, 80);
+    x.lineTo(58, 75);
+    x.quadraticCurveTo(45, 73, 36, 66);
+    x.lineTo(49, 59);
+    x.quadraticCurveTo(57, 57, 61, 51);
+    x.lineTo(65, 29);
+    x.lineTo(77, 47);
+    x.quadraticCurveTo(93, 41, 104, 51);
+    x.quadraticCurveTo(116, 61, 109, 77);
+    x.lineTo(98, 86);
+    x.quadraticCurveTo(96, 99, 108, 112);
+    x.quadraticCurveTo(126, 127, 133, 145);
     x.closePath();
     fs();
     x.fillStyle = line;
-    x.beginPath(); x.arc(72, 60, 3.2, 0, Math.PI * 2); x.fill();
-    x.beginPath(); x.ellipse(45, 62, 2.6, 1.8, -.2, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.arc(68, 57, 3.2, 0, Math.PI * 2); x.fill();
     x.fillStyle = fill;
     x.lineWidth = 3;
-    x.beginPath(); x.moveTo(58, 71); x.quadraticCurveTo(70, 81, 88, 83); x.stroke();
-    x.beginPath(); x.moveTo(108, 60); x.quadraticCurveTo(119, 67, 115, 78); x.stroke();
+    x.beginPath(); x.moveTo(39, 67); x.quadraticCurveTo(48, 76, 61, 76); x.stroke();
     x.lineWidth = 6;
     if (type === 'jumper') {
       x.lineWidth = 3;
