@@ -134,20 +134,6 @@ function drawPiece(x, type, fill, line) {
     x.closePath();
     fs();
   };
-  const drawPawnShield = (cx, top, width, height) => {
-    x.beginPath();
-    x.moveTo(cx - width / 2, top);
-    x.lineTo(cx + width / 2, top);
-    x.lineTo(cx + width * 0.44, top + height * 0.55);
-    x.quadraticCurveTo(cx, top + height, cx - width * 0.44, top + height * 0.55);
-    x.closePath(); fs();
-    x.lineWidth = 3;
-    x.beginPath();
-    x.moveTo(cx, top + 5); x.lineTo(cx, top + height * 0.78);
-    x.moveTo(cx - width * 0.3, top + height * 0.38); x.lineTo(cx + width * 0.3, top + height * 0.38);
-    x.stroke();
-    x.lineWidth = 6;
-  };
   const pawnBody = () => {
     x.beginPath();
     x.moveTo(76, 86);
@@ -180,7 +166,6 @@ function drawPiece(x, type, fill, line) {
     x.lineTo(119, 120); x.lineTo(61, 120); x.lineTo(42, 97); x.closePath(); fs();
     x.beginPath(); x.moveTo(48, 97); x.lineTo(132, 97); x.stroke();
     x.beginPath(); x.moveTo(59, 121); x.lineTo(121, 121); x.lineTo(116, 132); x.lineTo(64, 132); x.closePath(); fs();
-    drawPawnShield(140, 83, 43, 57);
   } else if (type === 'sergeant') {
     pawnBody(); base();
     // Three upright crest blades frame a squared officer's cap.
@@ -188,7 +173,6 @@ function drawPiece(x, type, fill, line) {
     x.beginPath(); x.moveTo(75, 91); x.lineTo(75, 17); x.lineTo(105, 17); x.lineTo(105, 91); x.closePath(); fs();
     x.beginPath(); x.moveTo(91, 91); x.lineTo(108, 20); x.lineTo(136, 29); x.lineTo(116, 91); x.closePath(); fs();
     x.beginPath(); x.moveTo(43, 84); x.lineTo(137, 84); x.lineTo(137, 111); x.lineTo(43, 111); x.closePath(); fs();
-    drawPawnShield(140, 86, 43, 57);
   }
   if (type === 'angel') {
     x.beginPath();
@@ -220,58 +204,61 @@ function drawPiece(x, type, fill, line) {
     x.lineWidth = 6;
   }
   if (type === 'knight' || type === 'jumper') {
-    // Classic chess-knight profile: one muzzle, one eye, a single ear and a curved neck.
+    if (type === 'jumper') {
+      x.beginPath();
+      x.moveTo(113, 52); x.lineTo(148, 34); x.lineTo(132, 60); x.lineTo(160, 56);
+      x.lineTo(135, 80); x.lineTo(158, 91); x.lineTo(128, 96); x.closePath();
+      fs();
+    }
+    // Clear left-facing profile: one muzzle, one eye, and a single upright ear.
     x.beginPath();
-    x.moveTo(54, 145);
-    x.quadraticCurveTo(58, 122, 76, 108);
-    x.quadraticCurveTo(91, 96, 88, 81);
-    x.quadraticCurveTo(76, 76, 61, 78);
-    x.quadraticCurveTo(43, 80, 35, 68);
-    x.quadraticCurveTo(38, 58, 55, 56);
-    x.quadraticCurveTo(69, 54, 73, 40);
-    x.lineTo(78, 20);
-    x.lineTo(90, 41);
-    x.quadraticCurveTo(107, 44, 115, 59);
-    x.quadraticCurveTo(123, 76, 111, 91);
-    x.quadraticCurveTo(102, 101, 104, 113);
-    x.quadraticCurveTo(116, 128, 132, 145);
-    x.closePath(); fs();
+    x.moveTo(49, 145);
+    x.quadraticCurveTo(54, 119, 72, 103);
+    x.quadraticCurveTo(85, 91, 82, 80);
+    x.lineTo(58, 75);
+    x.quadraticCurveTo(45, 73, 36, 66);
+    x.lineTo(49, 59);
+    x.quadraticCurveTo(57, 57, 61, 51);
+    x.lineTo(65, 29);
+    x.lineTo(77, 47);
+    x.quadraticCurveTo(93, 41, 104, 51);
+    x.quadraticCurveTo(116, 61, 109, 77);
+    x.lineTo(98, 86);
+    x.quadraticCurveTo(96, 99, 108, 112);
+    x.quadraticCurveTo(126, 127, 133, 145);
+    x.closePath();
+    fs();
     x.fillStyle = line;
-    x.beginPath(); x.arc(81, 55, 3.3, 0, Math.PI * 2); x.fill();
-    x.beginPath(); x.ellipse(45, 63, 2.4, 1.6, -0.15, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.arc(68, 57, 3.2, 0, Math.PI * 2); x.fill();
     x.fillStyle = fill;
     x.lineWidth = 3;
-    x.beginPath(); x.moveTo(38, 69); x.quadraticCurveTo(49, 76, 62, 75); x.stroke();
+    x.beginPath(); x.moveTo(39, 67); x.quadraticCurveTo(48, 76, 61, 76); x.stroke();
     x.lineWidth = 6;
+    if (type === 'jumper') {
+      x.lineWidth = 3;
+      x.beginPath(); x.moveTo(77, 96); x.quadraticCurveTo(92, 104, 106, 92); x.stroke();
+      x.lineWidth = 6;
+    }
     base();
   }
   if (type === 'camel') {
-    // Long-faced camel in profile, with a high brow, small ears and a rising shoulder.
     x.beginPath();
-    x.moveTo(48, 145);
-    x.quadraticCurveTo(55, 126, 73, 114);
-    x.quadraticCurveTo(91, 102, 86, 86);
-    x.quadraticCurveTo(70, 82, 53, 81);
-    x.quadraticCurveTo(32, 80, 24, 67);
-    x.quadraticCurveTo(22, 59, 33, 53);
-    x.quadraticCurveTo(48, 47, 66, 54);
-    x.quadraticCurveTo(82, 59, 93, 46);
-    x.lineTo(97, 24);
-    x.lineTo(108, 43);
-    x.quadraticCurveTo(124, 48, 129, 66);
-    x.quadraticCurveTo(133, 84, 117, 98);
-    x.quadraticCurveTo(111, 106, 115, 117);
-    x.quadraticCurveTo(131, 128, 140, 145);
-    x.closePath(); fs();
-    // A compact second ear and cheek line keep the animal distinct from the horse.
-    x.beginPath(); x.moveTo(84, 48); x.lineTo(81, 32); x.lineTo(94, 43); x.closePath(); fs();
+    x.moveTo(46, 150);
+    x.bezierCurveTo(38, 120, 44, 98, 56, 88);
+    x.bezierCurveTo(56, 62, 80, 60, 84, 84);
+    x.bezierCurveTo(88, 60, 108, 60, 112, 86);
+    x.bezierCurveTo(118, 70, 120, 50, 122, 36);
+    x.lineTo(148, 34);
+    x.lineTo(150, 50);
+    x.lineTo(132, 56);
+    x.bezierCurveTo(134, 80, 136, 110, 134, 150);
+    x.closePath();
+    fs();
     x.fillStyle = line;
-    x.beginPath(); x.arc(77, 60, 3.2, 0, Math.PI * 2); x.fill();
-    x.beginPath(); x.ellipse(32, 62, 2.8, 1.8, -0.1, 0, Math.PI * 2); x.fill();
+    x.beginPath();
+    x.arc(132, 42, 4, 0, Math.PI * 2);
+    x.fill();
     x.fillStyle = fill;
-    x.lineWidth = 3;
-    x.beginPath(); x.moveTo(26, 69); x.quadraticCurveTo(42, 78, 58, 77); x.stroke();
-    x.lineWidth = 6;
     base();
   }
   if (type === 'bishop' || type === 'wizard' || type === 'mage') {
@@ -612,44 +599,36 @@ function drawPiece(x, type, fill, line) {
     base();
   }
   if (type === 'buffalo') {
-    // Heavy buffalo head, broad muzzle and a curled forelock from the supplied profile.
     x.beginPath();
-    x.moveTo(51, 145);
-    x.quadraticCurveTo(59, 126, 79, 115);
-    x.quadraticCurveTo(99, 103, 94, 87);
-    x.quadraticCurveTo(76, 86, 60, 94);
-    x.quadraticCurveTo(42, 102, 33, 115);
-    x.quadraticCurveTo(20, 127, 31, 139);
-    x.quadraticCurveTo(44, 149, 62, 137);
-    x.quadraticCurveTo(79, 127, 92, 117);
-    x.quadraticCurveTo(101, 109, 100, 98);
-    x.quadraticCurveTo(109, 114, 123, 130);
-    x.quadraticCurveTo(133, 139, 139, 145);
-    x.lineTo(132, 112);
-    x.quadraticCurveTo(128, 91, 116, 75);
-    x.quadraticCurveTo(106, 61, 91, 55);
-    x.quadraticCurveTo(78, 60, 68, 75);
-    x.quadraticCurveTo(57, 91, 51, 108);
-    x.closePath(); fs();
-    // Signature curled crest, kept part of the head silhouette rather than a held item.
+    x.moveTo(34, 150);
+    x.bezierCurveTo(24, 118, 32, 90, 54, 76);
+    x.bezierCurveTo(66, 46, 104, 46, 118, 68);
+    x.bezierCurveTo(132, 62, 152, 72, 154, 96);
+    x.lineTo(162, 118);
+    x.lineTo(146, 130);
+    x.bezierCurveTo(140, 138, 136, 146, 134, 150);
+    x.closePath();
+    fs();
     x.beginPath();
-    x.moveTo(64, 82);
-    x.quadraticCurveTo(69, 53, 92, 38);
-    x.quadraticCurveTo(112, 25, 128, 38);
-    x.quadraticCurveTo(137, 48, 127, 58);
-    x.quadraticCurveTo(143, 48, 137, 29);
-    x.quadraticCurveTo(131, 13, 116, 8);
-    x.quadraticCurveTo(121, 26, 109, 30);
-    x.quadraticCurveTo(90, 23, 75, 39);
-    x.quadraticCurveTo(62, 52, 58, 73);
-    x.closePath(); fs();
+    x.moveTo(130, 74);
+    x.bezierCurveTo(124, 46, 146, 34, 164, 44);
+    x.bezierCurveTo(150, 48, 144, 60, 144, 76);
+    x.closePath();
+    fs();
+    x.beginPath();
+    x.moveTo(112, 78);
+    x.bezierCurveTo(110, 54, 92, 50, 84, 58);
+    x.bezierCurveTo(98, 58, 102, 68, 102, 82);
+    x.closePath();
+    fs();
     x.fillStyle = line;
-    x.beginPath(); x.arc(78, 78, 4, 0, Math.PI * 2); x.fill();
-    x.beginPath(); x.ellipse(34, 129, 3.5, 5.5, 0, 0, Math.PI * 2); x.fill();
+    x.beginPath();
+    x.arc(140, 94, 4, 0, Math.PI * 2);
+    x.fill();
+    x.beginPath();
+    x.arc(156, 114, 3, 0, Math.PI * 2);
+    x.fill();
     x.fillStyle = fill;
-    x.lineWidth = 3;
-    x.beginPath(); x.moveTo(29, 136); x.quadraticCurveTo(43, 145, 57, 139); x.stroke();
-    x.lineWidth = 6;
     base();
   }
   if (type === 'cannon') {
