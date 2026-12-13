@@ -16,11 +16,12 @@ import {
   rollAstralReward,
 } from "../public/economy.js";
 
-test("60-tier pass caps progression and puts the Amazon on the final free tier", () => {
+test("60-tier pass caps progression and puts the Amazon on the final premium tier", () => {
   assert.equal(PASS_MAX_LEVEL, 60);
   assert.equal(PASS_REWARDS.free.length, PASS_MAX_LEVEL);
   assert.equal(PASS_REWARDS.premium.length, PASS_MAX_LEVEL);
-  assert.deepEqual(PASS_REWARDS.free.at(-1), { level: 60, kind: "piece", amount: "amazon" });
+  assert.notEqual(PASS_REWARDS.free.at(-1).kind, "piece");
+  assert.deepEqual(PASS_REWARDS.premium.at(-1), { level: 60, kind: "piece", amount: "amazon" });
   assert.equal(passLevel(0), 0);
   assert.equal(passLevel(PASS_XP_PER_LEVEL - 1), 0);
   assert.equal(passLevel(PASS_XP_PER_LEVEL), 1);
