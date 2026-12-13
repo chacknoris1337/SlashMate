@@ -39,7 +39,7 @@ export function searchPanel(scene, net, mode, cancel) {
   const { root, add, text, button } = panel(scene, 680, 474);
   text(
     -194,
-    net.clanBattle ? 'CLAN WAR · LIVE 1V1' : net.yandexSessions ? 'YANDEX MULTIPLAYER · ASYNC 1V1' : 'ГЛОБАЛЬНАЯ ОЧЕРЕДЬ   /   1 НА 1',
+    net.clanBattle ? 'CLAN WAR · LIVE 1V1' : net.gamePushMultiplayer ? 'GAMEPUSH · LIVE 1V1' : net.yandexSessions ? 'YANDEX MULTIPLAYER · ASYNC 1V1' : 'ГЛОБАЛЬНАЯ ОЧЕРЕДЬ   /   1 НА 1',
     17,
     gold,
   );
@@ -114,7 +114,10 @@ export function searchPanel(scene, net, mode, cancel) {
       status.setText(net.clanBattle
         ? 'Ждём игрока из другого клана  ·  ' + clock
         : net.yandexSessions ? 'Ищем соперника…' : 'Ждём второго игрока  ·  ' + clock);
-    } else status.setText(net.status === 'recovering' ? 'Восстанавливаем связь…' : net.yandexSessions ? 'Обращаемся к Yandex Games SDK…' : 'Подключаемся к серверу…');
+    } else status.setText(net.status === 'recovering'
+      ? 'Восстанавливаем связь…'
+      : net.gamePushMultiplayer ? 'Подключаемся к GamePush…'
+        : net.yandexSessions ? 'Обращаемся к Yandex Games SDK…' : 'Подключаемся к серверу…');
   }
   update();
   return { root, update };

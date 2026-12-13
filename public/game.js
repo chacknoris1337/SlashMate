@@ -35,6 +35,7 @@ import { SoloEffects, CHALLENGERS } from './solo.js';
 import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
 import { Online, denied } from './online.js';
+import { GamePushOnline } from './gamepush-online.js';
 import { searchPanel, matchPanel } from './online-ui.js';
 import {
   createClan,
@@ -43,6 +44,7 @@ import {
   joinClan,
   leaveClan,
   renameClanMember,
+  recordClanBattle,
   setClanPlayerName,
 } from './clans.js';
 import { magicText } from './typography.js';
@@ -1100,10 +1102,14 @@ class Lobby extends Phaser.Scene {
     if (session.restore()) this.showSearch(session);
     else if (this.autoSearch) this.findGame();
   }
-  findGame(useYandexSessions = !!(window.YaGames || window.ysdk), queueOptions = null) {
+  findGame(useYandexSessions = false, queueOptions = null) {
     if (this.net || this._leaving) return;
-    const session = new Online(),
+    const isYandexBuild = Boolean(window.YaGames || window.ysdk);
+    const useGamePush = !useYandexSessions && isYandexBuild &&
+      (!window.SLASHMATE_WS_URL || Boolean(window.SLASHMATE_GAMEPUSH?.projectId));
+    const session = useGamePush ? new GamePushOnline() : new Online(),
       generation = ++this.searchGeneration;
+    session.gamePushMultiplayer = useGamePush;
     session.yandexSessions = useYandexSessions;
     session.clanBattle = queueOptions?.queue === 'clan';
     selectedChallenger = null;
@@ -1427,8 +1433,11 @@ class Lobby extends Phaser.Scene {
         this.clanStatusText?.setText('Сначала создайте клан или вступите в него.');
         return;
       }
-      const identity = getClanIdentity();
-      this.findGame(false, { queue: 'clan', playerId: identity.playerId });
+      const identity = this.clanOverview.identity || getClanIdentity();
+      this.findGame(false, {
+        queue: 'clan', playerId: identity.playerId,
+        clanId: this.clanOverview.clan.id, clanName: this.clanOverview.clan.name,
+      });
     }, {
       parent: this.content, size: '24px', fill: 0x8a4a26, hover: 0x9d5c32, stroke: 0xffd166,
     });
@@ -1541,12 +1550,12 @@ class Lobby extends Phaser.Scene {
     await this.runClanAction(() => joinClan(code));
   }
   async renameClanPlayer() {
-    const identity = getClanIdentity();
+    const identity = this.clanOverview?.identity || getClanIdentity();
     const name = await this.askClanText('Имя игрока:', identity.playerName, 20);
     if (name === null) return;
     try {
       const updated = setClanPlayerName(name);
-      if (this.clanOverview?.clan)
+      if (window.SLASHMATE_GAMEPUSH?.projectId || this.clanOverview?.clan)
         await this.runClanAction(() => renameClanMember(updated.playerName));
       else this.clanStatusText?.setText('Имя сохранено на этом устройстве.').setColor('#a8d7b8');
     } catch (error) {
@@ -1735,7 +1744,16 @@ class Lobby extends Phaser.Scene {
       parent: c,
     });
     if (window.YaGames || window.ysdk) {
-      if (window.SLASHMATE_WS_URL) {
+      if (window.SLASHMATE_GAMEPUSH?.projectId || !window.SLASHMATE_WS_URL) {
+        makeButton(this, W / 2, 621, 410, 74, 'Живой PvP · GamePush', () => this.findGame(false), {
+          fill: 0xf2b01e,
+          hover: 0xffc84a,
+          stroke: 0xffdc82,
+          size: '29px',
+          color: '#271909',
+          parent: c,
+        });
+      } else {
         makeButton(this, W / 2 - 104, 621, 198, 74, 'Живой PvP', () => this.findGame(false), {
           fill: 0x315279,
           hover: 0x416b9b,
@@ -1748,15 +1766,6 @@ class Lobby extends Phaser.Scene {
           hover: 0xffc84a,
           stroke: 0xffdc82,
           size: '24px',
-          color: '#271909',
-          parent: c,
-        });
-      } else {
-        makeButton(this, W / 2, 621, 410, 74, 'Мультиплеер Yandex', () => this.findGame(true), {
-          fill: 0xf2b01e,
-          hover: 0xffc84a,
-          stroke: 0xffdc82,
-          size: '29px',
           color: '#271909',
           parent: c,
         });
@@ -4667,6 +4676,9 @@ class Main extends SoloEffects {
     this.over = true;
     setYandexGameplay(false);
     const won = result.winner === this.mySide;
+    if (this.net?.info?.clanBattle && result.winner) {
+      void recordClanBattle(won).catch((error) => console.warn('Clan battle points could not be saved', error));
+    }
     const oldElo = elo;
     this.ratings = result.score.ratings;
     const cz = cheatOn && !this.net;

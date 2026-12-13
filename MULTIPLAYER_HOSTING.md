@@ -1,26 +1,27 @@
 # Multiplayer hosting
 
-## Yandex Games multiplayer without Render
+## Yandex Games multiplayer and clans with GamePush (no Render)
 
-The Yandex Games SDK provides native multiplayer sessions, so the Yandex build can be played without deploying a SlashMate server. This mode is asynchronous: each player submits a match timeline and later plays against a replay of another player's moves. It is not a live simultaneous 1v1 match.
+The Yandex build can use GamePush Channels for live 1v1 rooms and clan channels, without a SlashMate Node.js server. This replaces the old Yandex asynchronous-session button that could stop at “no saved opponent games.” GamePush multiplayer runs with one client hosting the authoritative simulation; the other client sends inputs and receives state snapshots. As with any client-hosted match, it is not tamper-proof competitive anti-cheat.
 
-Build the archive with no server URLs configured:
+### One-time GamePush setup
 
-```sh
-env -u SLASHMATE_WS_URL -u SLASHMATE_API_URL npm run build:yandex
-```
+1. Create a GamePush project, add Yandex Games as a platform, and copy its numeric **Project ID** and **Public Token** from the JavaScript install settings. These are public client configuration values, not server secrets.
+2. In **Channels → Templates**, create a public, visible two-player template tagged `slashmate_pvp` (region Auto; members may join; capacity 2).
+3. Create a public, visible clan template tagged `slashmate_clan`, capacity 20. Add numeric channel fields `points`, `wins`, and `losses` (default 0); allow members to add to those values. Create a String player field `slashmate_name` for the display-name feature.
+4. Build with the project configuration:
 
-On Windows PowerShell:
+   ```sh
+   GAMEPUSH_PROJECT_ID=<numeric-id> \
+   GAMEPUSH_PUBLIC_TOKEN=<public-token> \
+   GAMEPUSH_PVP_TEMPLATE=slashmate_pvp \
+   GAMEPUSH_CLAN_TEMPLATE=slashmate_clan \
+   npm run build:yandex
+   ```
 
-```powershell
-Remove-Item Env:SLASHMATE_WS_URL -ErrorAction SilentlyContinue
-Remove-Item Env:SLASHMATE_API_URL -ErrorAction SilentlyContinue
-npm run build:yandex
-```
+5. Upload `exports/SlashMate-Yandex-Games.zip` to Yandex Games. The archive embeds the GamePush public config, uses GamePush for live matches and clan channels, and does not need Render URLs.
 
-Upload `exports/SlashMate-Yandex-Games.zip` to Yandex Games. The Yandex client shows the SDK multiplayer option and does not offer the live WebSocket button when no server URL is embedded. Yandex must have multiplayer sessions enabled for the game in its developer dashboard, and players need a network connection and an available session/opponent.
-
-Clan profiles and live clan battles still use the `/api/clans` HTTP API and WebSocket match server; they are not provided by Yandex's asynchronous sessions. To use clans, deploy the SlashMate Node.js server (Render or another host) and build the Yandex archive with that service's URLs.
+If no GamePush ID/token is embedded, the build still succeeds but the GamePush option reports a setup error. GamePush rooms and clans require the matching channel templates to exist in that project's dashboard. The old `/api/clans` service remains available for non-Yandex hosting if `SLASHMATE_API_URL` is configured.
 
 ## Live multiplayer hosting
 

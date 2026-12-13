@@ -399,6 +399,7 @@ const RU_EN = new Map(Object.entries({
   'Клановый соперник найден!': 'Clan rival found!',
   'Ждём игрока из другого клана  ·  ': 'Waiting for a player from another clan · ',
   'Клан · 1×1': 'Clan · 1v1',
+  'Живой PvP · GamePush': 'Live PvP · GamePush',
   'Игрок из другого клана не найден': 'No player from another clan was found',
   'Введите код приглашения клана:': 'Enter the clan invite code:',
   'Название клана (3–24 символа):': 'Clan name (3–24 characters):',
