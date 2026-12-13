@@ -1,5 +1,7 @@
 export const PASS_MAX_LEVEL = 60;
 export const PASS_XP_PER_LEVEL = 600;
+export const PASS_WIN_XP_MIN = 50;
+export const PASS_WIN_XP_MAX = 100;
 export const PASS_CRYSTAL_COST = 350;
 export const AD_CRYSTAL_REWARD = 25;
 export const AD_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -71,6 +73,10 @@ export function normalizePassQuests(value, now = Date.now()) {
     weeklyClaimed: sameWeek ? safeClaims(state.weeklyClaimed) : [],
     seasonClaimed: safeClaims(state.seasonClaimed),
   };
+}
+
+export function rollPassWinXp(random = Math.random) {
+  return PASS_WIN_XP_MIN + Math.floor(random() * (PASS_WIN_XP_MAX - PASS_WIN_XP_MIN + 1));
 }
 
 export function passLevel(xp) {

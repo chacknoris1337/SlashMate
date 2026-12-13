@@ -66,6 +66,7 @@ import {
   passRewardStatus,
   recordPassMatch,
   rollAstralReward,
+  rollPassWinXp,
 } from './economy.js';
 
 const softSeen = {};
@@ -307,10 +308,11 @@ function savePass() {
   } catch {}
 }
 function awardPassXp(amount) {
-  const before = passLevel(seasonPass.xp);
-  seasonPass.xp = Math.min(PASS_MAX_LEVEL * PASS_XP_PER_LEVEL, seasonPass.xp + amount);
+  const cap = PASS_MAX_LEVEL * PASS_XP_PER_LEVEL,
+    awarded = Math.max(0, Math.min(amount, cap - seasonPass.xp));
+  seasonPass.xp += awarded;
   savePass();
-  return passLevel(seasonPass.xp) - before;
+  return awarded;
 }
 function loadOwned() {
   try {
@@ -2503,7 +2505,7 @@ class Lobby extends Phaser.Scene {
       fontFamily: 'Georgia, serif', fontSize: '29px', fontStyle: 'bold',
       color: '#e7dfca', stroke: '#171b22', strokeThickness: 6,
     }));
-    add(this.add.text(80, 72, `60 уровней · ${PASS_XP_PER_LEVEL} опыта за уровень · опыт даётся только за квесты`, {
+    add(this.add.text(80, 72, `60 уровней · ${PASS_XP_PER_LEVEL} опыта за уровень · опыт дают победы и квесты`, {
       fontFamily: 'Georgia, serif', fontSize: '17px', color: '#c7ced9',
       stroke: '#171b22', strokeThickness: 4,
     }));
@@ -4090,11 +4092,12 @@ class Main extends SoloEffects {
     saveElo(elo);
     if (this.net && !cz && !repeated && window.YaGames) void submitYandexElo(elo);
     const real = elo - oldElo;
+    let passXpReward = 0;
     if (!cz && !repeated) {
-      // Matches advance pass quests only; pass XP is awarded exclusively when a quest is claimed.
       seasonPass.quests = recordPassMatch(seasonPass.quests, won);
       savePass();
       if (won) {
+        passXpReward = awardPassXp(rollPassWinXp());
         wins++;
         saveWins(wins);
         if (this.challenger) {
@@ -4206,7 +4209,9 @@ class Main extends SoloEffects {
         [eloTxt, '#7be39a'],
         ['Жетоны: +' + (gain + tokB) + '  (всего ' + tokens + ')', '#ffe08a'],
       ];
-      if (cz) lines.push(['Секретный режим: ELO и жетоны не начисляются', '#e0a8ff']);
+      if (!cz && !repeated)
+        lines.push([passXpReward > 0 ? `Боевой пропуск: +${passXpReward} XP` : 'Боевой пропуск уже заполнен', '#d9b7ff']);
+      if (cz) lines.push(['Секретный режим: ELO, жетоны и опыт не начисляются', '#e0a8ff']);
       if (this.challenger) lines.push(['Босс ' + this.challenger.name + ' повержен!', '#ff9f9f']);
       rewards.forEach((r) =>
         lines.push([

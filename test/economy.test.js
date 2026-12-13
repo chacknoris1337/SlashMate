@@ -6,6 +6,8 @@ import {
   PASS_MAX_LEVEL,
   PASS_QUESTS,
   PASS_REWARDS,
+  PASS_WIN_XP_MAX,
+  PASS_WIN_XP_MIN,
   PASS_XP_PER_LEVEL,
   claimPassQuest,
   normalizePassQuests,
@@ -14,6 +16,7 @@ import {
   passRewardStatus,
   recordPassMatch,
   rollAstralReward,
+  rollPassWinXp,
 } from "../public/economy.js";
 
 test("60-tier pass caps progression and puts the Amazon on the final premium tier", () => {
@@ -29,6 +32,17 @@ test("60-tier pass caps progression and puts the Amazon on the final premium tie
   assert.ok(PASS_CRYSTAL_COST > 0);
   assert.ok(AD_CRYSTAL_REWARD > 0);
   assert.ok(PASS_REWARDS.free.filter((reward) => reward.kind === "astral").length < 6);
+});
+
+test("battle-pass XP for victories is randomized inclusively from 50 to 100", () => {
+  assert.equal(PASS_WIN_XP_MIN, 50);
+  assert.equal(PASS_WIN_XP_MAX, 100);
+  assert.equal(rollPassWinXp(() => 0), 50);
+  assert.equal(rollPassWinXp(() => 0.999999), 100);
+  for (const sample of [0.01, 0.2, 0.5, 0.8, 0.99]) {
+    const xp = rollPassWinXp(() => sample);
+    assert.ok(xp >= 50 && xp <= 100, `got ${xp} XP`);
+  }
 });
 
 test("reward cards map free/premium tracks to claimable, locked, and claimed states", () => {
