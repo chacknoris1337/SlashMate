@@ -250,37 +250,40 @@ function drawPiece(x, type, fill, line) {
       x.lineTo(135, 80); x.lineTo(158, 91); x.lineTo(128, 96); x.closePath();
       fs();
     }
+    // Side-profile horse: long muzzle, one upright ear, curved neck and mane.
     x.beginPath();
-    x.moveTo(53, 146);
-    x.quadraticCurveTo(59, 119, 78, 99);
-    x.quadraticCurveTo(87, 90, 86, 81);
-    x.lineTo(64, 76);
-    x.quadraticCurveTo(53, 73, 47, 66);
-    x.lineTo(35, 61);
-    x.quadraticCurveTo(47, 55, 61, 57);
-    x.lineTo(64, 39);
+    x.moveTo(55, 145);
+    x.quadraticCurveTo(61, 119, 78, 101);
+    x.quadraticCurveTo(89, 90, 88, 80);
+    x.lineTo(69, 76);
+    x.quadraticCurveTo(57, 74, 50, 67);
+    x.lineTo(37, 63);
+    x.quadraticCurveTo(43, 54, 59, 56);
+    x.lineTo(65, 39);
     x.lineTo(78, 51);
-    x.quadraticCurveTo(88, 43, 99, 48);
-    x.lineTo(108, 34);
-    x.lineTo(114, 52);
-    x.quadraticCurveTo(129, 57, 132, 73);
-    x.lineTo(145, 81);
-    x.lineTo(133, 91);
-    x.quadraticCurveTo(123, 95, 114, 88);
-    x.quadraticCurveTo(108, 102, 119, 116);
-    x.quadraticCurveTo(132, 128, 137, 146);
+    x.quadraticCurveTo(91, 44, 102, 50);
+    x.lineTo(111, 37);
+    x.lineTo(116, 55);
+    x.quadraticCurveTo(129, 60, 131, 74);
+    x.lineTo(144, 82);
+    x.lineTo(132, 91);
+    x.quadraticCurveTo(120, 95, 112, 87);
+    x.quadraticCurveTo(108, 103, 120, 116);
+    x.quadraticCurveTo(133, 128, 138, 145);
     x.closePath();
     fs();
     x.fillStyle = line;
-    x.beginPath(); x.ellipse(57, 65, 2.8, 2.2, 0, 0, Math.PI * 2); x.fill();
-    x.beginPath(); x.arc(121, 68, 3.5, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.arc(72, 60, 3.2, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.ellipse(45, 62, 2.6, 1.8, -.2, 0, Math.PI * 2); x.fill();
     x.fillStyle = fill;
+    x.lineWidth = 3;
+    x.beginPath(); x.moveTo(58, 71); x.quadraticCurveTo(70, 81, 88, 83); x.stroke();
+    x.beginPath(); x.moveTo(108, 60); x.quadraticCurveTo(119, 67, 115, 78); x.stroke();
+    x.lineWidth = 6;
     if (type === 'jumper') {
       x.lineWidth = 3;
-      x.beginPath(); x.moveTo(73, 91); x.quadraticCurveTo(91, 103, 108, 90); x.strokeStyle = line; x.stroke();
+      x.beginPath(); x.moveTo(77, 96); x.quadraticCurveTo(92, 104, 106, 92); x.stroke();
       x.lineWidth = 6;
-    } else {
-      x.beginPath(); x.moveTo(108, 79); x.lineTo(122, 78); x.stroke();
     }
     base();
   }
