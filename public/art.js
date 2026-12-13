@@ -49,13 +49,9 @@ function drawNewPiece(x, type, fill, line) {
   if (type === 'chancellor') {
     body(); head(55,19);
     crown(42);
-    stroke(() => { x.moveTo(83,93); x.lineTo(148,78); x.lineTo(158,82); x.lineTo(104,99); }, 7);
-    path(() => { x.moveTo(92,91); x.lineTo(104,94); x.lineTo(99,117); x.lineTo(90,116); });
     base();
   } else if (type === 'archbishop') {
     body(); bishopCap();
-    stroke(() => { x.moveTo(56,99); x.lineTo(140,82); x.lineTo(158,78); }, 6);
-    stroke(() => { x.moveTo(145,78); x.lineTo(158,78); }, 3);
     base();
   } else if (type === 'alfil') {
     path(() => { x.moveTo(63,138); x.quadraticCurveTo(57,111,67,89); x.quadraticCurveTo(56,78,58,60); x.quadraticCurveTo(63,39,90,38); x.quadraticCurveTo(117,39,122,60); x.quadraticCurveTo(124,78,113,89); x.quadraticCurveTo(123,111,117,138); });
@@ -89,18 +85,13 @@ function drawNewPiece(x, type, fill, line) {
   } else if (type === 'alibaba') {
     body(); head(58,19);
     path(() => { x.moveTo(67,52); x.quadraticCurveTo(69,20,90,19); x.quadraticCurveTo(111,20,113,52); x.lineTo(103,46); x.lineTo(90,39); x.lineTo(77,46); });
-    stroke(() => { x.moveTo(132,29); x.lineTo(140,146); }, 6);
-    x.beginPath(); x.arc(132,26,10,Math.PI,0); x.stroke();
     base();
   } else if (type === 'ferz') {
     body(); head(55,19); crown(42);
-    stroke(() => { x.moveTo(108,95); x.lineTo(146,88); x.lineTo(157,91); }, 6);
-    path(() => { x.moveTo(112,95); x.lineTo(122,97); x.lineTo(118,115); x.lineTo(109,114); }, 4);
     base();
   } else if (type === 'weasel') {
     path(() => { x.moveTo(56,139); x.quadraticCurveTo(60,114,70,97); x.lineTo(68,65); x.lineTo(83,78); x.lineTo(95,48); x.lineTo(109,75); x.lineTo(128,63); x.lineTo(123,98); x.quadraticCurveTo(142,109,151,124); x.quadraticCurveTo(132,133,114,116); x.lineTo(103,139); });
     x.beginPath(); x.arc(92,81,3.5,0,Math.PI*2); x.fillStyle=line; x.fill();
-    stroke(() => { x.moveTo(109,112); x.quadraticCurveTo(137,97,153,111); x.quadraticCurveTo(159,118,151,124); }, 5);
     base();
   } else if (type === 'berolina') {
     body();
