@@ -123,17 +123,17 @@ const RECIPES = [
   { res: 'buffalo', a: 'knight', b: 'camel' },
   { res: 'amazon', a: 'queen', b: 'knight' },
   { res: 'dknight', a: 'knight', b: 'knight' },
-  { res: 'chancellor', a: 'bishop', b: 'queen' },
-  { res: 'archbishop', a: 'bishop', b: 'soldier' },
+  { res: 'chancellor', a: 'queen', b: 'knight' },
+  { res: 'archbishop', a: 'bishop', b: 'peasant' },
   { res: 'alfil', a: 'rook', b: 'camel' },
-  { res: 'grasshopper', a: 'knight', b: 'checker' },
-  { res: 'dragonbishop', a: 'bishop', b: 'fire' },
-  { res: 'dabbaba', a: 'archer', b: 'cannon' },
+  { res: 'grasshopper', a: 'jumper', b: 'jumppot' },
+  { res: 'dragonbishop', a: 'angel', b: 'fire' },
+  { res: 'dabbaba', a: 'archer', b: 'stonegen' },
   { res: 'alibaba', a: 'wizard', b: 'queen' },
   { res: 'ferz', a: 'queen', b: 'soldier' },
   { res: 'weasel', a: 'archer', b: 'wizard' },
   { res: 'berolina', a: 'pawn', b: 'checker' },
-  { res: 'torpedo', a: 'cannon', b: 'fire' },
+  { res: 'torpedo', a: 'rook', b: 'fire' },
 ];
 const craftCost = (res) => Math.round(2 + 1.2 * TYPES[res].cost);
 function findRecipe(a, b) {

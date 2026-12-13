@@ -452,7 +452,7 @@ const TYPES = {
   },
   chancellor: {
     name: 'Канцлер', cost: 7, hp: 220, speed: 30, range: 310, dmg: 13, cd: 0,
-    weapon: 'machinegun', ai: 'chancellor', clip: 8, reload: 2600, firstShot: 650,
+    weapon: 'machinegun', ai: 'chancellor', clip: 8, reload: 2600, firstShot: 650, craftOnly: true,
     desc: 'Несёт переносной пулемёт. Открывает огонь редко, затем ускоряет очередь, а после магазина уходит на долгую перезарядку.',
   },
   archbishop: {
