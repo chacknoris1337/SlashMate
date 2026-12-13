@@ -54,13 +54,55 @@ function drawNewPiece(x, type, fill, line) {
     body(); bishopCap();
     base();
   } else if (type === 'alfil') {
-    path(() => { x.moveTo(63,138); x.quadraticCurveTo(57,111,67,89); x.quadraticCurveTo(56,78,58,60); x.quadraticCurveTo(63,39,90,38); x.quadraticCurveTo(117,39,122,60); x.quadraticCurveTo(124,78,113,89); x.quadraticCurveTo(123,111,117,138); });
-    path(() => { x.moveTo(67,63); x.quadraticCurveTo(39,52,45,84); x.quadraticCurveTo(49,102,69,104); x.lineTo(77,83); });
-    path(() => { x.moveTo(113,63); x.quadraticCurveTo(141,52,135,84); x.quadraticCurveTo(131,102,111,104); x.lineTo(103,83); });
-    x.beginPath(); x.arc(81,63,3.5,0,Math.PI*2); x.fillStyle=line; x.fill();
-    x.beginPath(); x.arc(99,63,3.5,0,Math.PI*2); x.fill();
-    stroke(() => { x.moveTo(104,75); x.bezierCurveTo(126,87,121,109,108,119); x.bezierCurveTo(97,128,106,137,119,129); }, 7);
-    base();
+    // Elephant-shaped Alfil: round ears, paired eyes and a curled trunk, matching the reference.
+    x.beginPath();
+    x.moveTo(42, 88); x.lineTo(50, 85); x.lineTo(62, 87); x.lineTo(69, 104);
+    x.lineTo(111, 104); x.lineTo(118, 87); x.lineTo(130, 85); x.lineTo(138, 88);
+    x.lineTo(150, 146); x.lineTo(30, 146); x.closePath(); fs();
+    x.beginPath(); x.moveTo(20, 174); x.lineTo(20, 161); x.quadraticCurveTo(20, 148, 35, 148);
+    x.lineTo(145, 148); x.quadraticCurveTo(160, 148, 160, 161); x.lineTo(160, 174); x.closePath(); fs();
+    x.beginPath(); x.ellipse(46, 53, 27, 33, -0.08, 0, Math.PI * 2); fs();
+    x.beginPath(); x.ellipse(134, 53, 27, 33, 0.08, 0, Math.PI * 2); fs();
+    x.beginPath(); x.ellipse(90, 48, 36, 34, 0, 0, Math.PI * 2); fs();
+    x.fillStyle = line;
+    x.beginPath(); x.arc(77, 43, 4, 0, Math.PI * 2); x.fill();
+    x.beginPath(); x.arc(103, 43, 4, 0, Math.PI * 2); x.fill();
+    x.fillStyle = fill;
+    path(() => { x.moveTo(66, 70); x.lineTo(56, 91); x.quadraticCurveTo(67, 90, 75, 79); });
+    path(() => { x.moveTo(114, 70); x.lineTo(124, 91); x.quadraticCurveTo(113, 90, 105, 79); });
+    path(() => {
+      x.moveTo(81, 48); x.lineTo(99, 48); x.lineTo(99, 86);
+      x.quadraticCurveTo(99, 99, 112, 105); x.quadraticCurveTo(126, 111, 121, 123);
+      x.quadraticCurveTo(116, 135, 104, 127); x.quadraticCurveTo(91, 120, 91, 105);
+      x.lineTo(91, 76); x.lineTo(81, 76);
+    });
+  } else if (type === 'ferz') {
+    // Three-point crown, round head, crossed chest and broad stepped foot from the reference.
+    x.beginPath(); x.moveTo(48, 89); x.lineTo(132, 89); x.lineTo(149, 148); x.lineTo(31, 148); x.closePath(); fs();
+    x.beginPath(); x.moveTo(6, 174); x.lineTo(6, 162); x.quadraticCurveTo(6, 148, 22, 148);
+    x.lineTo(158, 148); x.quadraticCurveTo(174, 148, 174, 162); x.lineTo(174, 174); x.closePath(); fs();
+    x.lineWidth = 8;
+    x.beginPath(); x.moveTo(68, 108); x.lineTo(112, 137); x.moveTo(112, 108); x.lineTo(68, 137); x.stroke();
+    x.lineWidth = 6;
+    x.beginPath(); x.moveTo(60, 41); x.lineTo(120, 41); x.lineTo(117, 57);
+    x.quadraticCurveTo(112, 71, 90, 73); x.quadraticCurveTo(68, 71, 63, 57); x.closePath(); fs();
+    x.beginPath(); x.moveTo(44, 39); x.lineTo(37, 12); x.lineTo(61, 30); x.lineTo(78, 4);
+    x.lineTo(91, 30); x.lineTo(119, 10); x.lineTo(114, 40); x.closePath(); fs();
+    x.beginPath(); x.roundRect(43, 75, 94, 20, 9); fs();
+  } else if (type === 'weasel') {
+    // Beret, short head, plus-marked tunic and wide pedestal, following the supplied icon.
+    x.beginPath(); x.moveTo(58, 88); x.lineTo(122, 88); x.lineTo(143, 148); x.lineTo(37, 148); x.closePath(); fs();
+    x.beginPath(); x.moveTo(8, 174); x.lineTo(8, 162); x.quadraticCurveTo(8, 148, 24, 148);
+    x.lineTo(156, 148); x.quadraticCurveTo(172, 148, 172, 162); x.lineTo(172, 174); x.closePath(); fs();
+    x.lineWidth = 8;
+    x.beginPath(); x.moveTo(90, 101); x.lineTo(90, 130); x.moveTo(75, 115); x.lineTo(105, 115); x.stroke();
+    x.lineWidth = 6;
+    x.beginPath(); x.moveTo(72, 47); x.lineTo(108, 47); x.lineTo(109, 66);
+    x.quadraticCurveTo(108, 78, 90, 80); x.quadraticCurveTo(72, 78, 71, 66); x.closePath(); fs();
+    x.beginPath(); x.roundRect(47, 72, 86, 19, 9); fs();
+    x.beginPath(); x.moveTo(56, 42); x.quadraticCurveTo(53, 17, 90, 13);
+    x.quadraticCurveTo(127, 17, 124, 42); x.quadraticCurveTo(90, 54, 56, 42); x.closePath(); fs();
+    x.beginPath(); x.arc(90, 13, 7, 0, Math.PI * 2); fs();
   } else if (type === 'grasshopper') {
     path(() => { x.moveTo(45,104); x.quadraticCurveTo(57,77,91,77); x.quadraticCurveTo(122,75,138,91); x.lineTo(156,93); x.lineTo(137,104); x.quadraticCurveTo(111,109,98,124); x.lineTo(64,130); });
     x.beginPath(); x.arc(51,90,17,0,Math.PI*2); fs();
@@ -85,13 +127,6 @@ function drawNewPiece(x, type, fill, line) {
   } else if (type === 'alibaba') {
     body(); head(58,19);
     path(() => { x.moveTo(67,52); x.quadraticCurveTo(69,20,90,19); x.quadraticCurveTo(111,20,113,52); x.lineTo(103,46); x.lineTo(90,39); x.lineTo(77,46); });
-    base();
-  } else if (type === 'ferz') {
-    body(); head(55,19); crown(42);
-    base();
-  } else if (type === 'weasel') {
-    path(() => { x.moveTo(56,139); x.quadraticCurveTo(60,114,70,97); x.lineTo(68,65); x.lineTo(83,78); x.lineTo(95,48); x.lineTo(109,75); x.lineTo(128,63); x.lineTo(123,98); x.quadraticCurveTo(142,109,151,124); x.quadraticCurveTo(132,133,114,116); x.lineTo(103,139); });
-    x.beginPath(); x.arc(92,81,3.5,0,Math.PI*2); x.fillStyle=line; x.fill();
     base();
   } else if (type === 'berolina') {
     body();
