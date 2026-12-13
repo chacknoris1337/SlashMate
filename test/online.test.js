@@ -67,6 +67,31 @@ test('the Yandex build fails clearly until a public multiplayer endpoint is conf
   }
 });
 
+test('clan battle matchmaking sends only the selected queue and guest id', () => {
+  FakeWebSocket.opened = [];
+  const location = { protocol: 'https:', href: 'https://slashmate.example/' };
+  const restore = replaceGlobals({
+    location,
+    window: { location, SLASHMATE_WS_URL: 'wss://slashmate.example/ws' },
+    WebSocket: FakeWebSocket,
+    sessionStorage: { setItem() {}, removeItem() {} },
+  });
+  try {
+    const online = new Online();
+    online.search(['pawn', 'peasant', 'rook'], [], 'standard', {
+      queue: 'clan', playerId: '12345678-1234-4234-8234-123456789abc',
+    });
+    assert.deepEqual(online.join, {
+      type: 'join', queue: 'clan', playerId: '12345678-1234-4234-8234-123456789abc',
+      deck: ['pawn', 'peasant', 'rook'], masters: [], mode: 'standard',
+    });
+    assert.equal(online.clanBattle, true);
+    online.disconnect();
+  } finally {
+    restore();
+  }
+});
+
 test('the Yandex build uses the configured public WSS endpoint', () => {
   FakeWebSocket.opened = [];
   const location = { protocol: 'https:', href: 'https://games.example/index.html' };

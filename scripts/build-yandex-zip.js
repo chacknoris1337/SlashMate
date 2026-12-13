@@ -13,9 +13,17 @@ if (wsUrl) {
     throw new Error('SLASHMATE_WS_URL must be a secure WebSocket URL ending in /ws.');
   }
 }
+const inferredApiUrl = wsUrl ? new URL(wsUrl).origin.replace(/^wss:/, 'https:') : '';
+const apiUrl = process.env.SLASHMATE_API_URL || inferredApiUrl;
+if (apiUrl) {
+  const parsed = new URL(apiUrl);
+  if (parsed.protocol !== 'https:' || parsed.pathname !== '/') {
+    throw new Error('SLASHMATE_API_URL must be an HTTPS origin, such as https://slashmate.example.');
+  }
+}
 const yandexScripts = `${title}
     <script src="https://yandex.ru/games/sdk/v2"></script>
-    <script>window.SLASHMATE_WS_URL = ${JSON.stringify(wsUrl)};</script>`;
+    <script>window.SLASHMATE_WS_URL = ${JSON.stringify(wsUrl)}; window.SLASHMATE_API_URL = ${JSON.stringify(apiUrl)};</script>`;
 const html = source.replace(title, yandexScripts);
 if (!html.includes('https://yandex.ru/games/sdk/v2')) throw new Error('Yandex Games SDK script was not inserted.');
 

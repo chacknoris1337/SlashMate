@@ -37,8 +37,19 @@ function panel(scene, width, height) {
 
 export function searchPanel(scene, net, mode, cancel) {
   const { root, add, text, button } = panel(scene, 680, 474);
-  text(-194, net.yandexSessions ? 'YANDEX MULTIPLAYER · ASYNC 1V1' : 'ГЛОБАЛЬНАЯ ОЧЕРЕДЬ   /   1 НА 1', 17, gold);
-  const title = text(-142, net.yandexSessions ? 'Загружаем записи соперников' : 'Поиск соперника', 41, light, true);
+  text(
+    -194,
+    net.clanBattle ? 'CLAN WAR · LIVE 1V1' : net.yandexSessions ? 'YANDEX MULTIPLAYER · ASYNC 1V1' : 'ГЛОБАЛЬНАЯ ОЧЕРЕДЬ   /   1 НА 1',
+    17,
+    gold,
+  );
+  const title = text(
+    -142,
+    net.clanBattle ? 'Ищем соперника из другого клана' : net.yandexSessions ? 'Загружаем записи соперников' : 'Поиск соперника',
+    net.clanBattle ? 34 : 41,
+    light,
+    true,
+  );
   for (const sign of [-1, 1]) {
     const x = sign * 126;
     add(scene.add.ellipse(x, 1, 100, 19, 0x070b14, 0.48));
@@ -72,11 +83,13 @@ export function searchPanel(scene, net, mode, cancel) {
   const status = text(50, '', 24, '#a1d7ff');
   const hint = text(
     103,
-    net.yandexSessions
-      ? 'Соперник из сохранённых партий Yandex Games. Это асинхронный, не одновременный матч.'
-      : mode === 'standard'
-        ? 'Режим: Стандарт'
-        : `${MODES[mode].name} — при совпадении выбора.\nИначе играем в «Стандарт».`,
+    net.clanBattle
+      ? 'Победа приносит клану 3 очка, поражение — 1. Ищем игрока из другого клана.'
+      : net.yandexSessions
+        ? 'Соперник из сохранённых партий Yandex Games. Это асинхронный, не одновременный матч.'
+        : mode === 'standard'
+          ? 'Режим: Стандарт'
+          : `${MODES[mode].name} — при совпадении выбора.\nИначе играем в «Стандарт».`,
     18,
     '#c4cde1',
   );
@@ -92,11 +105,16 @@ export function searchPanel(scene, net, mode, cancel) {
     const elapsed = Math.floor((Date.now() - net.started) / 1000);
     const clock = String(Math.floor(elapsed / 60)).padStart(2, '0') + ':' + String(elapsed % 60).padStart(2, '0');
     if (net.info) {
-      title.setText('Соперник найден!');
+      title.setText(net.clanBattle ? 'Клановый соперник найден!' : 'Соперник найден!');
       status.setText('Подготовка поля…');
-      hint.setText(MODES[net.info.mode].name);
-    } else if (net.status === 'queued') status.setText(net.yandexSessions ? 'Ищем соперника…' : 'Ждём второго игрока  ·  ' + clock);
-    else status.setText(net.status === 'recovering' ? 'Восстанавливаем связь…' : net.yandexSessions ? 'Обращаемся к Yandex Games SDK…' : 'Подключаемся к серверу…');
+      hint.setText(net.clanBattle
+        ? `${net.info.clanName}  vs  ${net.info.opponentClanName}`
+        : MODES[net.info.mode].name);
+    } else if (net.status === 'queued') {
+      status.setText(net.clanBattle
+        ? 'Ждём игрока из другого клана  ·  ' + clock
+        : net.yandexSessions ? 'Ищем соперника…' : 'Ждём второго игрока  ·  ' + clock);
+    } else status.setText(net.status === 'recovering' ? 'Восстанавливаем связь…' : net.yandexSessions ? 'Обращаемся к Yandex Games SDK…' : 'Подключаемся к серверу…');
   }
   update();
   return { root, update };

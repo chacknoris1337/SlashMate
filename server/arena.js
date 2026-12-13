@@ -1,5 +1,6 @@
 import { ALL, DECK_MIN, DECK_MAX, MODES } from '../public/rules.js';
 import { Match } from './match.js';
+import { ClanStore } from './clans.js';
 
 const HEARTBEAT = 4000;
 const RESULT_TTL = 90000;
@@ -33,9 +34,11 @@ function send(peer, message) {
 // One FIFO, independent of deck, selected variant, ELO, location or device.
 // Sockets never receive the other seat's hand, reconnect ticket or inventory.
 export class Arena {
-  constructor() {
+  constructor({ clans = new ClanStore() } = {}) {
+    this.clans = clans;
     this.peers = new Set();
     this.queue = new Set();
+    this.clanQueue = new Set();
     this.matches = new Set();
     this.sessions = new Map();
   }
@@ -73,24 +76,41 @@ export class Arena {
     if (!p) {
       if (message.type === 'resume') return this.resume(peer, message.ticket, now);
       if (message.type !== 'join' || !validDeck(message)) return this.reject(peer, 'deck', now);
-      // Whitelist only the guest's choices, never copy arbitrary client fields.
+      const clanBattle = message.queue === 'clan';
+      let clan = null;
+      if (clanBattle) {
+        clan = this.clans.membership(message.playerId);
+        if (!clan) return this.reject(peer, 'clan', now);
+        const alreadyQueued = [...this.clanQueue, ...this.queue].some((seat) => seat.playerId === message.playerId);
+        const alreadyInClanBattle = [...this.matches].some((match) =>
+          match.clanBattle && match.seats.some((seat) => seat.playerId === message.playerId),
+        );
+        if (alreadyQueued || alreadyInClanBattle) return this.reject(peer, 'clan', now);
+      }
+      // Whitelist only the guest's choices and server-resolved clan identity.
       peer.seat = {
         peer,
         deck: message.deck,
         masters: message.masters,
         mode: message.mode,
+        playerId: clanBattle ? message.playerId : null,
+        clanId: clan?.id ?? null,
+        clanName: clan?.name ?? null,
+        clanBattle,
         send(data) {
           send(this.peer, data);
         },
       };
-      this.queue.add(peer.seat);
-      send(peer, { type: 'queued' });
-      this.pair(now);
+      if (clanBattle) this.clanQueue.add(peer.seat);
+      else this.queue.add(peer.seat);
+      send(peer, { type: 'queued', clanBattle });
+      if (clanBattle) this.pairClan(now);
+      else this.pair(now);
       return;
     }
     if (message.type === 'cancel' || message.type === 'leave') {
       if (p.match) p.match.leave(p, now);
-      else if (this.queue.has(p)) this.drop(peer, now);
+      else if (this.queue.has(p) || this.clanQueue.has(p)) this.drop(peer, now);
       return;
     }
     if (p.result) {
@@ -110,17 +130,50 @@ export class Arena {
       const [white, black] = this.queue;
       this.queue.delete(white);
       this.queue.delete(black);
-      const match = new Match(white, black, now, (m, t) => {
-        this.matches.delete(m);
-        for (const p of m.seats) p.expires = t + RESULT_TTL;
-      });
-      this.matches.add(match);
-      for (const p of match.seats) {
-        this.sessions.set(p.ticket, p);
-        p.send(p.info);
-      }
-      match.publish(now);
+      this.startMatch(white, black, now);
     }
+  }
+
+  pairClan(now) {
+    const queued = [...this.clanQueue];
+    while (queued.length >= 2) {
+      let pair = null;
+      for (let left = 0; left < queued.length && !pair; left++) {
+        for (let right = left + 1; right < queued.length; right++) {
+          if (queued[left].clanId !== queued[right].clanId) {
+            pair = [queued[left], queued[right], left, right];
+            break;
+          }
+        }
+      }
+      if (!pair) return;
+      const [white, black, left, right] = pair;
+      queued.splice(right, 1);
+      queued.splice(left, 1);
+      this.clanQueue.delete(white);
+      this.clanQueue.delete(black);
+      this.startMatch(white, black, now);
+    }
+  }
+
+  startMatch(white, black, now) {
+    const match = new Match(white, black, now, (finished, time, winner, reason) => {
+      this.matches.delete(finished);
+      for (const seat of finished.seats) seat.expires = time + RESULT_TTL;
+      if (finished.clanBattle) {
+        try {
+          this.clans.recordBattle(finished, winner, reason);
+        } catch (error) {
+          console.error('Clan battle statistics could not be saved', error);
+        }
+      }
+    });
+    this.matches.add(match);
+    for (const seat of match.seats) {
+      this.sessions.set(seat.ticket, seat);
+      seat.send(seat.info);
+    }
+    match.publish(now);
   }
 
   resume(peer, ticket, now) {
@@ -150,6 +203,7 @@ export class Arena {
     if (p?.peer === peer) {
       p.peer = null;
       this.queue.delete(p);
+      this.clanQueue.delete(p);
       p.match?.disconnect(p, now);
     }
     try {

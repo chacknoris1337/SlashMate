@@ -36,6 +36,15 @@ import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
 import { Online, denied } from './online.js';
 import { searchPanel, matchPanel } from './online-ui.js';
+import {
+  createClan,
+  getClanIdentity,
+  getClanOverview,
+  joinClan,
+  leaveClan,
+  renameClanMember,
+  setClanPlayerName,
+} from './clans.js';
 import { magicText } from './typography.js';
 import { translateText } from './i18n.js';
 import {
@@ -1031,6 +1040,8 @@ class Lobby extends Phaser.Scene {
     this.yandexReady = false;
     this.yandexMatch = null;
     this.searchGeneration = 0;
+    this.clanOverview = null;
+    this.clanPanelGeneration = 0;
   }
 
   update(t, dt) {
@@ -1089,11 +1100,12 @@ class Lobby extends Phaser.Scene {
     if (session.restore()) this.showSearch(session);
     else if (this.autoSearch) this.findGame();
   }
-  findGame(useYandexSessions = !!(window.YaGames || window.ysdk)) {
+  findGame(useYandexSessions = !!(window.YaGames || window.ysdk), queueOptions = null) {
     if (this.net || this._leaving) return;
     const session = new Online(),
       generation = ++this.searchGeneration;
     session.yandexSessions = useYandexSessions;
+    session.clanBattle = queueOptions?.queue === 'clan';
     selectedChallenger = null;
     this.net = session;
     this.showSearch(session);
@@ -1122,7 +1134,7 @@ class Lobby extends Phaser.Scene {
           session.error = 'Асинхронный мультиплеер Yandex Games сейчас недоступен.';
         }
       });
-    } else session.search(playerDeck, playerDeck.filter(isMaster), selectedMode);
+    } else session.search(playerDeck, playerDeck.filter(isMaster), selectedMode, queueOptions);
   }
   showSearch(session) {
     this.net = session;
@@ -1157,6 +1169,7 @@ class Lobby extends Phaser.Scene {
     const tabs = [
       ['inv', 'Инвентарь'],
       ['play', 'Играть'],
+      ['clan', 'Кланы'],
       ['pass', 'Пропуск'],
       ['shop', 'Мастерская'],
       ['news', 'Новости'],
@@ -1177,7 +1190,19 @@ class Lobby extends Phaser.Scene {
           .setAngle(40);
       else {
         icon = this.add.graphics();
-        if (k === 'pass') {
+        if (k === 'clan') {
+          const shield = [
+            { x: x - 20, y: y - 31 }, { x: x + 20, y: y - 31 },
+            { x: x + 17, y: y - 3 }, { x, y: y + 18 }, { x: x - 17, y: y - 3 },
+          ];
+          icon.fillStyle(0x496d9d, 1);
+          icon.lineStyle(3, 0xc9e0ff, 1);
+          icon.fillPoints(shield, true);
+          icon.strokePoints(shield, true);
+          icon.lineStyle(3, 0xffffff, 0.9);
+          icon.lineBetween(x - 10, y - 8, x - 2, y + 1);
+          icon.lineBetween(x - 2, y + 1, x + 12, y - 14);
+        } else if (k === 'pass') {
           icon.fillStyle(0x8c68dd, 1);
           icon.lineStyle(3, 0xe7d8ff, 1);
           icon.fillPoints(
@@ -1259,6 +1284,7 @@ class Lobby extends Phaser.Scene {
       n.icon.setAlpha(on ? 1 : 0.6);
     });
     if (tab === 'play') this.buildPlay();
+    else if (tab === 'clan') this.buildClans();
     else if (tab === 'shop') this.buildShop();
     else if (tab === 'pass') this.buildPass();
     else if (tab === 'news') this.buildNews();
@@ -1363,6 +1389,176 @@ class Lobby extends Phaser.Scene {
         SFX.play('select');
         this.openPieceInfo(type);
       });
+  }
+  buildClans() {
+    this.clanPanelGeneration++;
+    const add = (object) => {
+      this.content.add(object);
+      return object;
+    };
+    add(this.add.rectangle(W / 2, 350, 1160, 470, 0x182131, 0.96).setStrokeStyle(3, 0x59637a));
+    add(this.add.text(W / 2, 70, 'КЛАНЫ', {
+      fontFamily: 'Georgia, serif', fontSize: '38px', color: '#ffd166',
+      stroke: '#000', strokeThickness: 5,
+    }).setOrigin(0.5));
+    add(this.add.text(W / 2, 108, 'Соберите команду и сражайтесь за клановые очки в живых матчах 1×1.', {
+      fontSize: '19px', color: '#d3d9e4', align: 'center',
+    }).setOrigin(0.5));
+    this.clanOverviewText = add(this.add.text(90, 150, '', {
+      fontSize: '20px', color: '#f0e5d0', lineSpacing: 7, wordWrap: { width: 1100 },
+    }).setOrigin(0, 0));
+    this.clanRankingText = add(this.add.text(90, 245, '', {
+      fontSize: '19px', color: '#cbd4df', lineSpacing: 8, wordWrap: { width: 1100 },
+    }).setOrigin(0, 0));
+    this.clanStatusText = add(this.add.text(W / 2, 490, '', {
+      fontSize: '18px', color: '#ffb4b4', align: 'center', wordWrap: { width: 1050 },
+    }).setOrigin(0.5));
+    const action = (x, label, callback, fill = 0x2e4162) => makeButton(
+      this, x, 548, 168, 48, label, callback,
+      { parent: this.content, size: '19px', fill, hover: fill + 0x080808, stroke: 0x8fd3ff },
+    );
+    action(125, 'Имя', () => this.renameClanPlayer());
+    action(367, 'Создать', () => this.createClanFromPrompt(), 0x42613b);
+    action(609, 'Вступить', () => this.joinClanFromPrompt(), 0x42613b);
+    action(851, 'Обновить', () => this.refreshClanPanel());
+    action(1093, 'Покинуть', () => this.leaveCurrentClan(), 0x643840);
+    makeButton(this, W / 2, 605, 420, 50, 'Клановая битва', () => {
+      if (!this.clanOverview?.clan) {
+        this.clanStatusText?.setText('Сначала создайте клан или вступите в него.');
+        return;
+      }
+      const identity = getClanIdentity();
+      this.findGame(false, { queue: 'clan', playerId: identity.playerId });
+    }, {
+      parent: this.content, size: '24px', fill: 0x8a4a26, hover: 0x9d5c32, stroke: 0xffd166,
+    });
+    this.refreshClanPanel();
+  }
+  async refreshClanPanel() {
+    const generation = this.clanPanelGeneration;
+    if (this.clanStatusText?.scene) this.clanStatusText.setText('Загружаем кланы…').setColor('#a1d7ff');
+    try {
+      const overview = await getClanOverview();
+      if (generation !== this.clanPanelGeneration || this.tab !== 'clan' || !this.clanOverviewText?.scene) return;
+      this.clanOverview = overview;
+      const clan = overview.clan;
+      const memberNames = clan?.members?.slice(0, 5).map((member) =>
+        `${member.name}${member.role === 'leader' ? ' ★' : ''}`,
+      ).join(', ') || '';
+      const moreMembers = clan && clan.membersCount > 5 ? ` … +${clan.membersCount - 5}` : '';
+      this.clanOverviewText.setText(clan
+        ? `Игрок: ${overview.identity.playerName}\nВаш клан: ${clan.name}  ·  ${clan.points} очков  ·  ${clan.membersCount}/20\nКод приглашения: ${clan.inviteCode}\nУчастники: ${memberNames}${moreMembers}`
+        : `Игрок: ${overview.identity.playerName}\nВы пока не состоите в клане. Создайте клан или вступите по коду.`);
+      this.clanRankingText.setText([
+        'РЕЙТИНГ КЛАНОВ',
+        ...(overview.ranking.length
+          ? overview.ranking.slice(0, 8).map((entry, index) => `${index + 1}.  ${entry.name}  ·  ${entry.points} очков  ·  ${entry.membersCount}/20  ·  ${entry.wins} побед`)
+          : ['Пока нет кланов. Создайте первый!']),
+      ].join('\n'));
+      this.clanStatusText.setText('Клановые бои: победа +3 очка, поражение +1. Подбор — против другого клана.').setColor('#a8d7b8');
+    } catch (error) {
+      if (generation !== this.clanPanelGeneration || this.tab !== 'clan' || !this.clanStatusText?.scene) return;
+      this.clanStatusText.setText(error.message || 'Не удалось подключиться к клановому серверу.').setColor('#ffb4b4');
+    }
+  }
+  async runClanAction(action) {
+    if (this.clanStatusText?.scene) this.clanStatusText.setText('Сохраняем…').setColor('#a1d7ff');
+    try {
+      await action();
+      await this.refreshClanPanel();
+    } catch (error) {
+      this.clanStatusText?.setText(error.message || 'Не удалось выполнить действие.').setColor('#ffb4b4');
+    }
+  }
+  askClanText(label, initialValue = '', maxLength = 24) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.setAttribute('role', 'presentation');
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;background:#050811cc;font-family:system-ui,sans-serif;';
+      const form = document.createElement('form');
+      form.setAttribute('role', 'dialog');
+      form.setAttribute('aria-modal', 'true');
+      form.style.cssText = 'width:min(480px,100%);box-sizing:border-box;padding:24px;background:#1b2336;border:2px solid #8fd3ff;border-radius:14px;box-shadow:0 18px 70px #000a;color:#f4f7fb;display:grid;gap:16px;';
+      const title = document.createElement('label');
+      title.textContent = translateText(label, SETTINGS.language);
+      title.style.cssText = 'font-size:20px;font-weight:700;';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = translateText(initialValue, SETTINGS.language);
+      input.maxLength = maxLength;
+      input.autocomplete = 'off';
+      input.style.cssText = 'box-sizing:border-box;width:100%;min-height:50px;padding:10px 12px;border:1px solid #7588a8;border-radius:8px;background:#101722;color:#fff;font:20px system-ui,sans-serif;';
+      title.append(input);
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;justify-content:flex-end;gap:12px;';
+      const makeAction = (text, color) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = translateText(text, SETTINGS.language);
+        button.style.cssText = `min-width:112px;min-height:46px;padding:8px 14px;border:1px solid #8fd3ff;border-radius:8px;background:${color};color:white;font:600 17px system-ui,sans-serif;cursor:pointer;`;
+        actions.append(button);
+        return button;
+      };
+      const cancel = makeAction('Отмена', '#39455e');
+      const submit = makeAction('Готово', '#39704c');
+      submit.type = 'submit';
+      form.append(title, actions);
+      overlay.append(form);
+      document.body.append(overlay);
+      const finish = (value) => {
+        overlay.remove();
+        if (this._clanDialog === overlay) this._clanDialog = null;
+        this.events.off('shutdown', onShutdown);
+        resolve(value);
+      };
+      const onShutdown = () => finish(null);
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        finish(input.value.trim());
+      });
+      cancel.addEventListener('click', () => finish(null));
+      overlay.addEventListener('click', (event) => {
+        if (event.target === overlay) finish(null);
+      });
+      form.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') finish(null);
+      });
+      this._clanDialog = overlay;
+      this.events.once('shutdown', onShutdown);
+      requestAnimationFrame(() => input.focus());
+    });
+  }
+  async createClanFromPrompt() {
+    getClanIdentity();
+    const name = await this.askClanText('Название клана (3–24 символа):', '', 24);
+    if (name === null) return;
+    await this.runClanAction(() => createClan(name));
+  }
+  async joinClanFromPrompt() {
+    getClanIdentity();
+    const code = await this.askClanText('Введите код приглашения клана:', '', 12);
+    if (code === null) return;
+    await this.runClanAction(() => joinClan(code));
+  }
+  async renameClanPlayer() {
+    const identity = getClanIdentity();
+    const name = await this.askClanText('Имя игрока:', identity.playerName, 20);
+    if (name === null) return;
+    try {
+      const updated = setClanPlayerName(name);
+      if (this.clanOverview?.clan)
+        await this.runClanAction(() => renameClanMember(updated.playerName));
+      else this.clanStatusText?.setText('Имя сохранено на этом устройстве.').setColor('#a8d7b8');
+    } catch (error) {
+      if (this.clanStatusText?.scene) this.clanStatusText.setText(error.message).setColor('#ffb4b4');
+    }
+  }
+  leaveCurrentClan() {
+    if (!this.clanOverview?.clan) {
+      this.clanStatusText?.setText('Вы не состоите в клане.').setColor('#ffb4b4');
+      return;
+    }
+    void this.runClanAction(() => leaveClan());
   }
   buildPlay() {
     const c = this.content,
@@ -3846,6 +4042,8 @@ class Main extends SoloEffects {
     this.masters = this.net ? this.net.info.masters : playerDeck.filter(isMaster);
     this.selected = -1;
     this.lastFrame = null;
+    this.momentum = 0;
+    this.momentumSequence = null;
     this.countdown = 3000;
     this.lastCount = 4;
     this.introT = 0;
@@ -3936,8 +4134,28 @@ class Main extends SoloEffects {
     SFX.play('deny');
     this.note(denied[code] || 'Ход недоступен', x, y);
   }
+  updateMomentum(frame) {
+    const events = Array.isArray(frame.playEvents) ? frame.playEvents : [];
+    if (this.momentumSequence === null) {
+      this.momentumSequence = events.reduce((latest, event) => Math.max(latest, event.seq || 0), 0);
+    } else {
+      for (const event of events) {
+        if (!Number.isInteger(event.seq) || event.seq <= this.momentumSequence) continue;
+        const sign = event.side === this.mySide ? 1 : -1;
+        this.momentum += sign * Math.max(0, Number(event.cost) || 0);
+        this.momentumSequence = event.seq;
+      }
+    }
+    this.momentum = Phaser.Math.Clamp(this.momentum, 0, MAX_MANA);
+    this.momentumText?.setText(`${this.momentum} / ${MAX_MANA}`);
+    if (this.momentumFill) {
+      this.momentumFill.setSize(24, 300 * this.momentum / MAX_MANA);
+      this.momentumFill.setFillStyle(this.momentum >= MAX_MANA ? 0xffd166 : 0x70d6ad);
+    }
+  }
   showFrame(frame) {
     const prev = this.lastFrame;
+    this.updateMomentum(frame);
     this.lastFrame = frame;
     this.worldView.sync(frame);
     if (!prev || prev.mana !== frame.mana || prev.rev !== frame.rev) {
@@ -3989,7 +4207,7 @@ class Main extends SoloEffects {
         strokeThickness: 3,
       })
       .setOrigin(1, 0);
-    this.add.text(14, 64, 'ELO: ' + elo, {
+    this.add.text(14, this.challenger ? 210 : 64, 'ELO: ' + elo, {
       fontFamily: 'Georgia, serif',
       fontSize: '24px',
       color: '#8fd3ff',
@@ -4011,7 +4229,12 @@ class Main extends SoloEffects {
         { size: '20px', fill: 0x542d3c, stroke: 0xd67c84 },
       );
       this.add.circle(28, 116, 6, 0x7be39a);
-      this.add.text(40, 116, this.net ? 'Онлайн · 1×1' : 'Яндекс · асинхронно', { fontSize: '17px', color: '#9be7b7' }).setOrigin(0, 0.5);
+      this.add.text(
+        40,
+        116,
+        this.net ? (this.net.info.clanBattle ? 'Клан · 1×1' : 'Онлайн · 1×1') : 'Яндекс · асинхронно',
+        { fontSize: '17px', color: '#9be7b7' },
+      ).setOrigin(0, 0.5);
       this.add.text(20, 146, 'Вы играете\nза белых', { fontSize: '17px', color: '#dedcf0' });
     } else {
       makeButton(this, 84, 24, 140, 40, '☰ Меню', () => goScene(this, 'lobby'), {
@@ -4023,6 +4246,31 @@ class Main extends SoloEffects {
     addMute(this, W - 90, 66);
     addFs(this, W - 90, 112);
     addSettings(this, W - 90, canFullscreen() ? 158 : 112);
+  }
+  buildMomentumGauge() {
+    const x = BX + BW + 42,
+      top = 300,
+      height = 300,
+      bottom = top + height;
+    this.add.text(x, top - 49, 'ТЕМП', {
+      fontFamily: 'Georgia, serif', fontSize: '15px', color: '#d9e6ef',
+      stroke: '#000', strokeThickness: 3,
+    }).setOrigin(0.5);
+    this.momentumText = this.add.text(x, top - 25, `0 / ${MAX_MANA}`, {
+      fontFamily: 'Georgia, serif', fontSize: '18px', color: '#ffd166',
+      stroke: '#000', strokeThickness: 3,
+    }).setOrigin(0.5);
+    this.add.rectangle(x, top + height / 2, 38, height + 4, 0x151b27)
+      .setStrokeStyle(2, 0x758194, 0.9);
+    this.add.rectangle(x, bottom, 24, height, 0x2a3442).setOrigin(0.5, 1);
+    this.momentumFill = this.add.rectangle(x, bottom, 24, 0, 0x70d6ad).setOrigin(0.5, 1);
+    for (let value = 0; value <= MAX_MANA; value += 5) {
+      const y = bottom - height * value / MAX_MANA;
+      this.add.rectangle(x + 30, y, 12, 2, 0x9aa8ba).setOrigin(0, 0.5);
+      this.add.text(x + 48, y, String(value), {
+        fontSize: '15px', color: '#cbd4df', stroke: '#000', strokeThickness: 2,
+      }).setOrigin(0, 0.5);
+    }
   }
   ui() {
     this.add.rectangle(W / 2, H - 144 + 600, 8000, 1200, 0x22262f);
@@ -4077,6 +4325,7 @@ class Main extends SoloEffects {
       .setOrigin(0, 0.5)
       .setStrokeStyle(2, 0x000000);
     this.manaFill = this.add.rectangle(24, H - 72, 0, 14, 0xb36cff).setOrigin(0, 0.5);
+    this.buildMomentumGauge();
   }
   moveCard(z, ty, delay, ease) {
     z.cur = ty;

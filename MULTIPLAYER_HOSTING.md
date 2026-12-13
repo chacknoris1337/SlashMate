@@ -23,6 +23,20 @@ The repository includes a Render Blueprint (`render.yaml`) for a single Node.js 
 
 6. Upload `exports/SlashMate-Yandex-Games.zip` to Yandex Games. The ZIP must be rebuilt whenever the WebSocket host URL changes.
 
+## Clans and clan battles
+
+The server also exposes a small clan service at `/api/clans`. Players can create a clan, join by invite code, see the top-ten clan ranking, and queue for a live 1v1 against a member of a different clan. A clan-battle win adds 3 clan points and a loss adds 1. The battle itself uses the same authoritative WebSocket simulation as regular PvP.
+
+The browser creates a random guest profile ID in local storage; the clan API uses it to remember membership. It is not a Yandex account or secure authentication, so this MVP is suitable for testing and casual play, not competitive anti-cheat use. Clan data is written to `data/clans.json` by default. Set `CLAN_STORE_PATH` to a mounted persistent file path on a host with durable storage. The free Render service has ephemeral storage, so its clan data can reset on redeploy or restart.
+
+When building the Yandex archive, the API origin is inferred from `SLASHMATE_WS_URL`. If the API is hosted on a different HTTPS origin, set `SLASHMATE_API_URL` as well:
+
+```sh
+SLASHMATE_WS_URL=wss://<your-service>.onrender.com/ws \
+SLASHMATE_API_URL=https://<your-service>.onrender.com \
+npm run build:yandex
+```
+
 ## Important limitations
 
 - This free Render service is for testing/hobby use, not reliable production hosting. Render documents that free web services spin down after 15 minutes without inbound traffic; waking one can take about a minute. A player may hit that delay when connecting after a quiet period.
