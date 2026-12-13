@@ -2131,13 +2131,13 @@ class Lobby extends Phaser.Scene {
     );
     add(
       this.add
-        .circle(1100, 85, 28, 0x272b31)
-        .setStrokeStyle(4, 0xb08b4f),
+        .circle(1090, 85, 20, 0x272b31)
+        .setStrokeStyle(3, 0xb08b4f),
     );
     add(
-      this.add.text(1100, 85, String(level), {
+      this.add.text(1090, 85, String(level), {
         fontFamily: 'Georgia, serif',
-        fontSize: '25px',
+        fontSize: '22px',
         color: '#e7dfca',
         stroke: '#171b22',
         strokeThickness: 5,
@@ -2153,7 +2153,7 @@ class Lobby extends Phaser.Scene {
       }).setOrigin(1, 0.5),
     );
 
-    makeButton(this, 1110, 153, 132, 34, 'КВЕСТЫ', () => {
+    makeButton(this, 118, 610, 150, 34, 'КВЕСТЫ', () => {
       this.passMode = 'quests';
       this.show('pass');
     }, { fill: 0x40566b, hover: 0x51687e, stroke: 0x9a8055, size: '15px', parent: c });
@@ -2509,7 +2509,7 @@ class Lobby extends Phaser.Scene {
       fontFamily: 'Georgia, serif', fontSize: '17px', color: '#d7c9a8',
       stroke: '#171b22', strokeThickness: 4,
     }));
-    makeButton(this, 1110, 148, 150, 36, 'НАГРАДЫ', () => {
+    makeButton(this, 118, 610, 150, 34, 'НАГРАДЫ', () => {
       this.passMode = 'rewards';
       this.show('pass');
     }, { fill: 0x40566b, hover: 0x51687e, stroke: 0x9a8055, size: '15px', parent: c });
@@ -2759,7 +2759,7 @@ class Lobby extends Phaser.Scene {
         : adRemaining > 0
           ? `Реклама · через ${Math.ceil(adRemaining / 3600000)} ч.`
           : `Смотреть рекламу · +${AD_CRYSTAL_REWARD} ✦`;
-    makeButton(this, W - 222, 76, 300, 42, adLabel, () => this.watchRewardAd(), {
+    makeButton(this, W / 2 + 200, 69, 300, 42, adLabel, () => this.watchRewardAd(), {
       fill: adRemaining > 0 || this.adBusy ? 0x2a2f3d : 0x3e6a83,
       hover: adRemaining > 0 || this.adBusy ? 0x2a2f3d : 0x4e86a5,
       stroke: 0x9dddf3,
