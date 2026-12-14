@@ -1,6 +1,7 @@
 node_modules/
 /data/
 dist/
+public/bootstrap.bundle.js
 .wrangler/
 .dev.vars*
 .env*

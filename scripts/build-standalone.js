@@ -32,11 +32,12 @@ function inlineScript(source, type = '') {
 const bannerUrl = `data:image/jpeg;base64,${newsBanner.toString('base64')}`,
   bundledGame = outputFiles[0].text.replaceAll('/news-banner.jpg', bannerUrl);
 if (bundledGame === outputFiles[0].text) throw new Error('News banner URL was not found in the bundled game.');
+await writeFile('public/bootstrap.bundle.js', bundledGame);
 
 let html = template
   .replace('<title>SlashMate · Онлайн</title>', '<title>SlashMate · автономная игра</title>')
   .replace('<script src="/phaser.min.js"></script>', () => inlineScript(phaser))
-  .replace('<script type="module" src="/bootstrap.js"></script>', () => inlineScript(bundledGame, 'module'));
+  .replace('<script type="module" src="/bootstrap.bundle.js"></script>', () => inlineScript(bundledGame, 'module'));
 
 for (let i = 0; i < fonts.length; i++) {
   const localUrl = `url('/fonts/${fonts[i]}')`;

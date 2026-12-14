@@ -64,6 +64,11 @@ test('Node host serves the web app and standalone HTML beside the WebSocket queu
   const url = await server(t);
   const home = await (await fetch(url)).text();
   assert.match(home, /src="\/phaser.min.js"/);
+  assert.match(home, /src="\/bootstrap\.bundle\.js"/);
+  const appBundle = await fetch(new URL('/bootstrap.bundle.js', url));
+  assert.equal(appBundle.status, 200);
+  assert.match(appBundle.headers.get('content-type'), /javascript/);
+  assert.doesNotMatch(await appBundle.text(), /\bimport\s*\(/);
   assert.equal((await fetch(new URL('/phaser.min.js', url))).status, 200);
   const banner = await fetch(new URL('/news-banner.jpg', url));
   assert.equal(banner.status, 200);
