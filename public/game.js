@@ -4259,9 +4259,9 @@ class Main extends SoloEffects {
         stroke: 0x59637a,
       });
     }
-    addMute(this, W - 90, 66);
-    addFs(this, W - 90, 112);
-    addSettings(this, W - 90, canFullscreen() ? 158 : 112);
+    addMute(this, W - 90, 653);
+    addFs(this, W - 90, 693);
+    addSettings(this, W - 90, 733);
   }
   buildMomentumGauge() {
     const x = BX + BW + 32,
@@ -4271,12 +4271,12 @@ class Main extends SoloEffects {
     this.momentumX = x;
     this.momentumCenter = center;
     this.momentumHalfHeight = height / 2;
-    this.add.text(x, top - 31, 'ТЕМП', {
+    this.add.text(x, top + 8, 'ТЕМП', {
       fontFamily: 'Georgia, serif', fontSize: '15px', color: '#d9e6ef',
       stroke: '#000', strokeThickness: 3,
     }).setOrigin(0.5).setDepth(7);
-    this.momentumLabelBg = this.add.rectangle(x, top - 9, 58, 21, 0x8a8a8a, 0.95).setDepth(7);
-    this.momentumText = this.add.text(x, top - 9, '0', {
+    this.momentumLabelBg = this.add.rectangle(x, top + 30, 58, 21, 0x8a8a8a, 0.95).setDepth(7);
+    this.momentumText = this.add.text(x, top + 30, '0', {
       fontFamily: 'Georgia, serif', fontSize: '16px', color: '#d9e6ef',
       fontStyle: 'bold',
     }).setOrigin(0.5).setDepth(8);

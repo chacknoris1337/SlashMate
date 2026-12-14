@@ -183,6 +183,8 @@ test('the 11 new figures are catalogued and their signature attacks run in the b
   doomed.hurt(doomed.hp, true, true, { side: 'black', type: 'bishop', x: x + CELL, y });
   assert.equal(deathBattle.zones.length, 5, 'being destroyed also leaves the fire cross');
   assert.ok(deathBattle.events.some((event) => event.kind === 'torpedoBlast'));
+  const deathEvent = deathBattle.events.find((event) => event.kind === 'die' && event.id === doomed.id);
+  assert.equal(deathEvent.deathDamage, doomed.max, 'death events carry lethal-hit strength to the visual layer');
 });
 
 test('placement: board, both sides, hand revision, cost, two-cell obstacles', () => {
