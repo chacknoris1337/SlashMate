@@ -451,9 +451,9 @@ const TYPES = {
     desc: 'Конь на коне: два всадника в одном. Бьёт копьём и делает рывки, которые пронзают всех врагов на пути.',
   },
   chancellor: {
-    name: 'Канцлер', cost: 7, hp: 220, speed: 30, range: 300, dmg: 10, cd: 0,
-    weapon: 'machinegun', ai: 'chancellor', clip: 7, reload: 3000, firstShot: 650, craftOnly: true,
-    desc: 'Несёт переносной пулемёт. Даёт короткую очередь с ускоряющимися выстрелами, затем уходит на перезарядку.',
+    name: 'Канцлер', cost: 7, hp: 270, speed: 32, range: 300, dmg: 13, cd: 0,
+    weapon: 'machinegun', ai: 'chancellor', clip: 8, reload: 2300, firstShot: 520, craftOnly: true,
+    desc: 'Несёт переносной пулемёт. Выпускает усиленную очередь с ускоряющимися выстрелами, затем уходит на перезарядку.',
   },
   archbishop: {
     name: 'Архибишоп', cost: 6, hp: 178, speed: 39, range: 180, dmg: 14, cd: 1100,
@@ -467,10 +467,10 @@ const TYPES = {
     desc: 'Крепкий слон топает по врагам рядом, а из хобота стреляет водой и отталкивает цель.',
   },
   grasshopper: {
-    name: 'Кузнечик', cost: 6, hp: 135, speed: 52, range: 285, dmg: 28, cd: 1850,
-    leapDmg: 26, leapRange: CELL * 4.5, chainRange: CELL * 2.0, maxChain: 2, jumpDur: 470,
+    name: 'Кузнечик', cost: 6, hp: 135, speed: 52, range: 285, dmg: 28, cd: 2500,
+    leapDmg: 24, leapRange: CELL * 4.2, chainRange: CELL * 2.0, maxChain: 2, jumpDur: 520, killJumpCd: 1100,
     weapon: 'none', ai: 'grasshopper', size: 1.08,
-    desc: 'Прыгает прямо на врагов и наносит урон при приземлении. Может связать до двух прыжков подряд.',
+    desc: 'Прыгает прямо на врагов и наносит урон при приземлении. Может связать до двух прыжков подряд, а после убийства всё равно восстанавливается перед следующим прыжком.',
   },
   dragonbishop: {
     name: 'Драконбишоп', cost: 8, hp: 190, speed: 32, range: 290, dmg: 30, cd: 2400,

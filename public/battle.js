@@ -126,7 +126,7 @@ export class Battle {
     if (!cfg.spell && !cfg.squad && (side === 'white' ? r < ROWS / 2 : r >= ROWS / 2)) return 'half';
     if (p.mana < cfg.cost) return 'mana';
     if (this.blocked(c, r, card)) return 'busy';
-    p.score.play(this, side, card, c, r, p.mana, cfg);
+    const tempo = p.score.play(this, side, card, c, r, p.mana, cfg);
     p.mana -= cfg.cost;
     p.hand[slot] = drawFrom(
       p.deck,
@@ -134,7 +134,7 @@ export class Battle {
       card,
     );
     p.rev++;
-    this.playLog.push({ seq: ++this.playSequence, side, rev: p.rev, cost: cfg.cost });
+    this.playLog.push({ seq: ++this.playSequence, side, rev: p.rev, cost: cfg.cost, tempo });
     if (this.playLog.length > 128) this.playLog.shift();
     this.spawn(c, r, side, card);
     return null;
@@ -168,7 +168,9 @@ export class Battle {
   }
   unitDied(u) {
     this.units.splice(this.units.indexOf(u), 1);
-    u.effect('die', { side: u.side, type: u.type });
+    const source = u.lastSrc;
+    const fallDir = source && Number.isFinite(source.x) ? Math.sign(u.x - source.x) || u.look || 1 : u.look || 1;
+    u.effect('die', { side: u.side, type: u.type, airborne: u.airborne || u.cfg.flying, fallDir });
     if (this.winner || u.cfg.obstacle || u.type === 'sapling') return;
     const enemy = other(u.side),
       src = u.lastSrc;

@@ -49,6 +49,7 @@ import {
 } from './clans.js';
 import { magicText } from './typography.js';
 import { translateText } from './i18n.js';
+import { formatTempo, reconcileTempo, tempoFillHeight } from './tempo.js';
 import {
   authorizeYandexPlayer,
   buyYandexProduct,
@@ -4155,22 +4156,17 @@ class Main extends SoloEffects {
     this.note(denied[code] || 'Ход недоступен', x, y);
   }
   updateMomentum(frame) {
-    const events = Array.isArray(frame.playEvents) ? frame.playEvents : [];
-    if (this.momentumSequence === null) {
-      this.momentumSequence = events.reduce((latest, event) => Math.max(latest, event.seq || 0), 0);
-    } else {
-      for (const event of events) {
-        if (!Number.isInteger(event.seq) || event.seq <= this.momentumSequence) continue;
-        const sign = event.side === this.mySide ? 1 : -1;
-        this.momentum += sign * Math.max(0, Number(event.cost) || 0);
-        this.momentumSequence = event.seq;
-      }
-    }
-    this.momentum = Phaser.Math.Clamp(this.momentum, 0, MAX_MANA);
-    this.momentumText?.setText(`${this.momentum} / ${MAX_MANA}`);
+    const next = reconcileTempo(this.momentum, this.momentumSequence, frame.playEvents, this.mySide);
+    this.momentum = next.value;
+    this.momentumSequence = next.sequence;
+    this.momentumText?.setText(formatTempo(this.momentum));
+    this.momentumText?.setColor(this.momentum > 0 ? '#ffffff' : this.momentum < 0 ? '#111111' : '#d9e6ef');
     if (this.momentumFill) {
-      this.momentumFill.setSize(24, 300 * this.momentum / MAX_MANA);
-      this.momentumFill.setFillStyle(this.momentum >= MAX_MANA ? 0xffd166 : 0x70d6ad);
+      const height = tempoFillHeight(this.momentum, this.momentumHalfHeight);
+      this.momentumFill.setSize(24, height);
+      this.momentumFill.setPosition(this.momentumX, this.momentumCenter + (this.momentum > 0 ? -height / 2 : height / 2));
+      this.momentumFill.setFillStyle(this.momentum > 0 ? 0xffffff : 0x111111);
+      this.momentumFill.setVisible(height > 0);
     }
   }
   showFrame(frame) {
@@ -4268,29 +4264,27 @@ class Main extends SoloEffects {
     addSettings(this, W - 90, canFullscreen() ? 158 : 112);
   }
   buildMomentumGauge() {
-    const x = BX + BW + 42,
-      top = 300,
-      height = 300,
-      bottom = top + height;
-    this.add.text(x, top - 49, 'ТЕМП', {
+    const x = BX + BW + 32,
+      top = BY,
+      height = BH,
+      center = top + height / 2;
+    this.momentumX = x;
+    this.momentumCenter = center;
+    this.momentumHalfHeight = height / 2;
+    this.add.text(x, top - 31, 'ТЕМП', {
       fontFamily: 'Georgia, serif', fontSize: '15px', color: '#d9e6ef',
       stroke: '#000', strokeThickness: 3,
-    }).setOrigin(0.5);
-    this.momentumText = this.add.text(x, top - 25, `0 / ${MAX_MANA}`, {
-      fontFamily: 'Georgia, serif', fontSize: '18px', color: '#ffd166',
-      stroke: '#000', strokeThickness: 3,
-    }).setOrigin(0.5);
-    this.add.rectangle(x, top + height / 2, 38, height + 4, 0x151b27)
-      .setStrokeStyle(2, 0x758194, 0.9);
-    this.add.rectangle(x, bottom, 24, height, 0x2a3442).setOrigin(0.5, 1);
-    this.momentumFill = this.add.rectangle(x, bottom, 24, 0, 0x70d6ad).setOrigin(0.5, 1);
-    for (let value = 0; value <= MAX_MANA; value += 5) {
-      const y = bottom - height * value / MAX_MANA;
-      this.add.rectangle(x + 30, y, 12, 2, 0x9aa8ba).setOrigin(0, 0.5);
-      this.add.text(x + 48, y, String(value), {
-        fontSize: '15px', color: '#cbd4df', stroke: '#000', strokeThickness: 2,
-      }).setOrigin(0, 0.5);
-    }
+    }).setOrigin(0.5).setDepth(7);
+    this.momentumLabelBg = this.add.rectangle(x, top - 9, 58, 21, 0x8a8a8a, 0.95).setDepth(7);
+    this.momentumText = this.add.text(x, top - 9, '0', {
+      fontFamily: 'Georgia, serif', fontSize: '16px', color: '#d9e6ef',
+      fontStyle: 'bold',
+    }).setOrigin(0.5).setDepth(8);
+    this.add.rectangle(x, center, 32, height + 4, 0x151b27)
+      .setStrokeStyle(2, 0x858585, 0.95).setDepth(5);
+    this.add.rectangle(x, center, 24, height, 0x777777).setDepth(5);
+    this.add.rectangle(x, center, 26, 2, 0xc6c6c6).setDepth(6);
+    this.momentumFill = this.add.rectangle(x, center, 24, 0, 0xffffff).setDepth(6);
   }
   ui() {
     this.add.rectangle(W / 2, H - 144 + 600, 8000, 1200, 0x22262f);

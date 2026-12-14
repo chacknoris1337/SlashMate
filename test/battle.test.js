@@ -30,10 +30,10 @@ function advance(b, ms) {
 
 test('new-figure balance keeps each archetype inside its cost and rarity band', () => {
   const expected = {
-    chancellor: { cost: 7, hp: 220, dmg: 10, rarity: 3, clip: 7 },
+    chancellor: { cost: 7, hp: 270, dmg: 13, rarity: 3, clip: 8, reload: 2300, firstShot: 520 },
     archbishop: { cost: 6, hp: 178, dmg: 14, rarity: 2, meleeDmg: 26 },
     alfil: { cost: 8, hp: 430, dmg: 8, rarity: 3, stompDmg: 10 },
-    grasshopper: { cost: 6, hp: 135, dmg: 28, rarity: 2, leapDmg: 26, maxChain: 2 },
+    grasshopper: { cost: 6, hp: 135, dmg: 28, rarity: 2, cd: 2500, leapDmg: 24, killJumpCd: 1100, maxChain: 2 },
     dragonbishop: { cost: 8, hp: 190, dmg: 30, rarity: 3 },
     dabbaba: { cost: 5, hp: 230, dmg: 10, rarity: 2, selfDmg: 4 },
     alibaba: { cost: 6, hp: 210, dmg: 30, rarity: 3 },
@@ -46,6 +46,23 @@ test('new-figure balance keeps each archetype inside its cost and rarity band', 
     for (const [stat, value] of Object.entries(stats))
       assert.equal(TYPES[type][stat], value, `${type} ${stat} stays on the intended balance target`);
   }
+});
+
+test('Grasshopper kills still leave a meaningful cooldown before its next jump', () => {
+  const battle = make(['pawn', 'bishop', 'rook']);
+  const hopper = battle.addUnit(cellX(2), cellY(5), 'white', 'grasshopper');
+  const target = battle.addUnit(cellX(3), cellY(4), 'black', 'peasant');
+  target.hp = 1;
+  hopper.cd = TYPES.grasshopper.cd;
+  hopper.startJump(target.x, target.y, 0, target);
+  hopper.jumpVictim = target;
+  hopper.jumpVictimDmg = TYPES.grasshopper.leapDmg;
+  hopper.jumpT = hopper.jumpDur / 2;
+
+  hopper.jumpUpdate(1);
+
+  assert.equal(target.dead, true);
+  assert.equal(hopper.cd, TYPES.grasshopper.killJumpCd);
 });
 
 test('the 11 new figures are catalogued and their signature attacks run in the battle model', () => {
@@ -68,8 +85,9 @@ test('the 11 new figures are catalogued and their signature attacks run in the b
 
   const chancellor = battle.addUnit(x, y, 'white', 'chancellor');
   addStillTarget(battle, x + CELL * 2.5, y);
-  advance(battle, 4300);
-  assert.ok(chancellor.machineReload > 0, 'the accelerated magazine ends in a reload');
+  advance(battle, 2300);
+  assert.ok(chancellor.machineReload > 0, 'the improved magazine still has a deliberate reload window');
+  assert.ok(chancellor.machineFired >= 8, 'the Chancellor delivers a full, stronger magazine');
 
   const bayonetBattle = make(['pawn', 'bishop', 'rook']);
   const archbishop = bayonetBattle.addUnit(x, y, 'white', 'archbishop');
@@ -187,18 +205,20 @@ test('placement: board, both sides, hand revision, cost, two-cell obstacles', ()
   assert.equal(b.units.length, 1);
 });
 
-test('battle frames report each side\'s actual mana spend for the side meter', () => {
+test('battle frames report each move\'s cost and signed tempo rating to both players', () => {
   const b = new Battle({
     mode: 'standard',
     white: { deck: ['pawn', 'bishop', 'rook'], mana: MAX_MANA },
     black: { deck: ['pawn', 'bishop', 'rook'], mana: MAX_MANA },
   });
   assert.equal(play(b, 'white', 'rook', 2, 6), null);
-  assert.deepEqual(b.frame('white').playEvents, [{ seq: 1, side: 'white', rev: 1, cost: TYPES.rook.cost }]);
+  const whiteTempo = b.players.white.score.points;
+  assert.deepEqual(b.frame('white').playEvents, [{ seq: 1, side: 'white', rev: 1, cost: TYPES.rook.cost, tempo: whiteTempo }]);
   assert.equal(play(b, 'black', 'pawn', 2, 3), null);
+  const blackTempo = b.players.black.score.points;
   assert.deepEqual(b.frame('white').playEvents, [
-    { seq: 1, side: 'white', rev: 1, cost: TYPES.rook.cost },
-    { seq: 2, side: 'black', rev: 1, cost: TYPES.pawn.cost },
+    { seq: 1, side: 'white', rev: 1, cost: TYPES.rook.cost, tempo: whiteTempo },
+    { seq: 2, side: 'black', rev: 1, cost: TYPES.pawn.cost, tempo: blackTempo },
   ]);
   assert.deepEqual(b.frame('black').playEvents, b.frame('white').playEvents);
 });
