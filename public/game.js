@@ -4072,6 +4072,8 @@ class Main extends SoloEffects {
     this.bubble = null;
     this.lastSay = -9999;
     this.engineDuck = null;
+    this.drawPrompt = false;
+    this.aiDrawClock = Phaser.Math.Between(18000, 52000);
     this.battle = null;
     if (!this.net) {
       const easy = this.challenger ? 0 : Phaser.Math.Clamp((900 - elo) / 600, 0, 1);
@@ -4244,6 +4246,17 @@ class Main extends SoloEffects {
         },
         { size: '20px', fill: 0x542d3c, stroke: 0xd67c84 },
       );
+      makeButton(this, 84, 72, 154, 36, 'Ничья', () => {
+        if (this.net) this.net.offerDraw();
+        else if (!this.over && this.countdown <= 0) {
+          const accepted = Math.random() < (this.aiDrawDesire ??= Math.random());
+          if (accepted) this.end({ winner: null, killer: null, reason: 'draw', score: this.battle.players.white.score.summary() });
+          else {
+            const note = this.add.text(W / 2, H / 2, 'Противник отклонил ничью', { fontSize: '28px', color: '#ffd166', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5).setDepth(140);
+            this.tweens.add({ targets: note, alpha: 0, y: note.y - 30, delay: 900, duration: 400, onComplete: () => note.destroy() });
+          }
+        }
+      }, { size: '18px', fill: 0x365447, stroke: 0x7be39a });
       this.add.circle(28, 116, 6, 0x7be39a);
       this.add.text(
         40,
@@ -4528,7 +4541,7 @@ class Main extends SoloEffects {
     return GRADE_ORDER.reduce((a, k) => a + this.ratings[k], 0);
   }
 
-  updatePanel(kind, message) {
+  updatePanel(kind, message, acceptDraw, declineDraw) {
     if (this.panel?.kind !== kind) {
       this.panel?.root.destroy();
       this.panel = null;
@@ -4546,6 +4559,8 @@ class Main extends SoloEffects {
           () => {
             this.confirming = !this.confirming;
           },
+          acceptDraw,
+          declineDraw,
         );
       }
     }
@@ -4602,11 +4617,19 @@ class Main extends SoloEffects {
       this.deny(net.denial);
       net.denial = null;
     }
+    if (net.drawReply) {
+      const reply = net.drawReply;
+      net.drawReply = null;
+      if (!reply.accepted) {
+        const note = this.add.text(W / 2, H / 2, 'Соперник отклонил ничью', { fontSize: '28px', color: '#ffd166', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5).setDepth(140);
+        this.tweens.add({ targets: note, alpha: 0, y: note.y - 30, delay: 900, duration: 400, onComplete: () => note.destroy() });
+      }
+    }
     if (net.result) {
       const result = net.result;
       this.closeSettings?.();
       this.updatePanel(null);
-      if (result.winner) this.end(result);
+      if (result.winner || result.reason === 'draw') this.end(result);
       else {
         this.over = true;
         this.updatePanel('cancelled', 'Матч не состоялся. Рейтинг не изменился.');
@@ -4617,6 +4640,11 @@ class Main extends SoloEffects {
     const frame = this.lastFrame;
     if (net.error) {
       this.updatePanel('error', net.error);
+      return;
+    }
+    if (net.drawNotice) {
+      this.updatePanel('drawOffer', 'Соперник предлагает завершить матч вничью.',
+        () => net.replyDraw(true), () => net.replyDraw(false));
       return;
     }
     if (this.confirming) this.updatePanel('confirm', 'Выход из матча засчитается как поражение.');
@@ -4637,6 +4665,7 @@ class Main extends SoloEffects {
         this.bgTile.tilePositionX += dt * 0.015;
         this.bgTile.tilePositionY += dt * 0.01;
       }
+      if (this.ending) return;
       if (this.net) {
         this.networkUpdate(dt);
         return;
@@ -4651,6 +4680,23 @@ class Main extends SoloEffects {
         this.tickCountdown(this.countdown - dt);
         return;
       }
+      if (this.drawPrompt) {
+        this.updatePanel('drawOffer', 'Противник предлагает завершить матч вничью.',
+          () => {
+            this.drawPrompt = false;
+            this.end({ winner: null, killer: null, reason: 'draw', score: this.battle.players.white.score.summary() });
+          },
+          () => { this.drawPrompt = false; this.updatePanel(null); });
+        return;
+      }
+      if (!this.yandexOpponent && !this.drawOfferUsed) {
+        this.aiDrawClock -= dt;
+        if (this.aiDrawClock <= 0) {
+          this.drawOfferUsed = true;
+          this.drawPrompt = true;
+          return;
+        }
+      }
       if (!this.yandexOpponent) this.aiPlay(dt);
       this.chUpdate(dt);
       const b = this.battle;
@@ -4659,16 +4705,45 @@ class Main extends SoloEffects {
       this.showFrame(b.frame('white'));
       b.events.length = 0;
       this.worldView.update(dt);
-      if (b.winner)
-        this.end({ winner: b.winner, killer: b.killer, reason: 'king', score: b.players.white.score.summary() });
+      if (b.winner || b.draw)
+        this.end({ winner: b.winner, killer: b.killer, reason: b.draw ? 'draw' : 'king', drawKind: b.draw ? 'kings' : null, score: b.players.white.score.summary() });
     } catch (e) {
       softErr(e);
     }
   }
+  showEndMarker(result) {
+    const sides = result.reason === 'draw'
+      ? result.drawKind === 'kings' ? ['white', 'black'] : []
+      : [result.winner === 'white' ? 'black' : 'white'];
+    for (const side of sides) {
+      const x = BX + BW / 2 + 55;
+      const y = side === 'white' ? BY + BH - CELL * 0.75 : BY + CELL * 0.75;
+      if (result.reason === 'surrender') {
+        const flag = this.add.graphics().setDepth(115);
+        flag.lineStyle(5, 0x111111, 1).lineBetween(x - 17, y - 22, x - 17, y + 24);
+        flag.fillStyle(0xffffff, 1);
+        flag.fillPoints([{ x: x - 14, y: y - 21 }, { x: x + 19, y: y - 12 }, { x: x - 14, y: y - 2 }], true);
+        flag.lineStyle(2, 0x222222, 1).strokePoints([{ x: x - 14, y: y - 21 }, { x: x + 19, y: y - 12 }, { x: x - 14, y: y - 2 }], true);
+      } else {
+        const badge = this.add.circle(x, y, 34, 0xe33c48).setStrokeStyle(4, 0x171717).setDepth(115);
+        const key = side + '_king';
+        if (this.textures.exists(key)) this.add.image(x, y, key).setDisplaySize(42, 42).setTint(0x101010).setDepth(116);
+        if (result.reason === 'draw') this.add.text(x, y - 1, '＝', { fontFamily: 'Georgia, serif', fontSize: '34px', color: '#111111', stroke: '#fff', strokeThickness: 1 }).setOrigin(0.5).setDepth(117);
+      }
+    }
+  }
   end(result) {
-    if (this.over) return;
+    if (this.over || this.ending) return;
+    if (!result.__delayed) {
+      this.ending = true;
+      this.showEndMarker(result);
+      this.time.delayedCall(1000, () => this.end({ ...result, __delayed: true }));
+      return;
+    }
+    this.ending = false;
     this.over = true;
     setYandexGameplay(false);
+    const draw = result.reason === 'draw';
     const won = result.winner === this.mySide;
     if (this.net?.info?.clanBattle && result.winner) {
       void recordClanBattle(won).catch((error) => console.warn('Clan battle points could not be saved', error));
@@ -4689,13 +4764,15 @@ class Main extends SoloEffects {
         ? { delta: 0, gain: 0, eloB: 0, tokB: 0 }
         : this.net
           ? result.reward
-          : payout(won, result.score.points, !!this.challenger);
+          : draw
+            ? { delta: 0, gain: 0, eloB: 0, tokB: 0 }
+            : payout(won, result.score.points, !!this.challenger);
     elo = Math.max(0, elo + delta + eloB);
     saveElo(elo);
     if ((this.net || this.yandexMatch) && !cz && !repeated && window.YaGames) void submitYandexElo(elo);
     const real = elo - oldElo;
     let passXpReward = 0;
-    if (!cz && !repeated) {
+    if (!cz && !repeated && !draw) {
       seasonPass.quests = recordPassMatch(seasonPass.quests, won);
       savePass();
       if (won) {
@@ -4716,8 +4793,8 @@ class Main extends SoloEffects {
       this.yandexSessionPushed = true;
       void pushYandexMultiplayerSession(elo, wins);
     }
-    const rewards = cz || repeated ? [] : grantEloRewards();
-    const aiChange = this.net || this.yandexMatch || this.challenger || cz ? null : updateAIRoster(won);
+    const rewards = cz || repeated || draw ? [] : grantEloRewards();
+    const aiChange = this.net || this.yandexMatch || this.challenger || cz || draw ? null : updateAIRoster(won);
     const st = result.score,
       killer = result.killer?.name || 'неизвестная сила';
     const ended =
@@ -4730,14 +4807,17 @@ class Main extends SoloEffects {
             ? 'Соперник не вернулся в матч'
             : 'Время на переподключение истекло'
           : null;
-    const killerKey = ended
+    const killerKey = result.reason === 'draw'
+      ? null
+      : ended
       ? won
         ? 'white_king'
         : 'black_king'
       : result.killer?.type
         ? this.worldView.side(result.killer.side) + '_' + result.killer.type
         : null;
-    SFX.play(won ? 'win' : 'lose');
+    if (draw) SFX.play('go');
+    else SFX.play(won ? 'win' : 'lose');
     if (this.challenger) this.say(won ? 'lose' : 'win', true);
     const ov = this.add
       .rectangle(W / 2, H / 2, 8000, 6000, 0x000000, 0.72)
@@ -4769,7 +4849,7 @@ class Main extends SoloEffects {
         : 'Противник убрал из колоды: ' + TYPES[aiChange.removed].name
       : null;
     const eloTxt = 'ELO: ' + oldElo + ' → ' + elo + '  (' + (real >= 0 ? '+' : '') + real + ')';
-    if (!won) {
+    if (!won && !draw) {
       T(top, W / 2, H / 2 - 285, 'Поражение', '60px', '#ff8a8a', true);
       T(top, W / 2, H / 2 - 230, this.yandexMatch ? 'Асинхронный матч Яндекс Игр' : this.net ? 'Сетевой матч · 1 на 1' : 'Ваш король пал', '24px', '#dfe5ee');
       if (killerKey && this.textures.exists(killerKey)) {
@@ -4809,15 +4889,15 @@ class Main extends SoloEffects {
       pInfo.setVisible(false);
       pMoves.setVisible(false);
     } else {
-      T(top, W / 2, H / 2 - 290, 'Победа!', '58px', '#f7e7c6', true);
+      T(top, W / 2, H / 2 - 290, draw ? 'Ничья' : 'Победа!', '58px', '#f7e7c6', true);
       const lines = [
-        [ended || 'Короля убил: ' + killer, '#ffd9a0'],
+        [draw ? result.drawKind === 'kings' ? 'Оба короля погибли одновременно' : 'Матч завершён по соглашению игроков' : ended || 'Короля убил: ' + killer, '#ffd9a0'],
         ['Твои фигуры: погибло ' + st.lost, '#ff9f9f'],
         ['Убито вражеских фигур: ' + st.killed, '#9be3b0'],
         [eloTxt, '#7be39a'],
         ['Жетоны: +' + (gain + tokB) + '  (всего ' + tokens + ')', '#ffe08a'],
       ];
-      if (!cz && !repeated)
+      if (!cz && !repeated && !draw)
         lines.push([passXpReward > 0 ? `Боевой пропуск: +${passXpReward} XP` : 'Боевой пропуск уже заполнен', '#d9b7ff']);
       if (cz) lines.push(['Секретный режим: ELO, жетоны и опыт не начисляются', '#e0a8ff']);
       if (this.challenger) lines.push(['Босс ' + this.challenger.name + ' повержен!', '#ff9f9f']);
