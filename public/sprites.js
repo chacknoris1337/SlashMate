@@ -365,10 +365,10 @@ export class PieceSprite extends Phaser.GameObjects.Container {
       x = this.x,
       y = this.y,
       lethalForce = Phaser.Math.Clamp((Number(event.deathDamage) || 0) / Math.max(1, this.cfg.hp), 0, 3) / 3,
-      travel = 1.4 + lethalForce * 2.1,
-      duration = Math.round(980 - lethalForce * 360),
-      fadeDelay = Math.round(300 + lethalForce * 50),
-      fadeDuration = Math.round(duration * 0.72);
+      travel = 2.2 + lethalForce * 2.4,
+      duration = Math.round(300 - lethalForce * 80),
+      fadeDelay = Math.round(90 + lethalForce * 20),
+      fadeDuration = 170;
     s.dust(x, y + CELL * 0.38, airborne ? 7 : 5, airborne ? 18 : 12, this.side === 'white' ? 0xe7edf6 : 0x363946);
     if (airborne) s.shock(x, y, CELL * 0.55, this.side === 'white' ? 0xdce8f7 : 0x262a33);
     if (s.say && s.challenger && !this.cfg.obstacle) {
@@ -380,9 +380,9 @@ export class PieceSprite extends Phaser.GameObjects.Container {
       targets: this,
       x: x + dir * CELL * travel,
       y: y + (airborne ? -CELL * (1.05 + lethalForce * 0.5) : CELL * (0.12 + lethalForce * 0.12)),
-      scale: airborne ? 0.68 : 0.78,
+      scale: airborne ? 0.76 : 0.82,
       duration,
-      ease: airborne ? 'Cubic.easeOut' : 'Quad.easeIn',
+      ease: 'Expo.easeOut',
     });
     s.tweens.add({
       targets: this,
@@ -397,9 +397,9 @@ export class PieceSprite extends Phaser.GameObjects.Container {
     });
     s.tweens.add({
       targets: this.body,
-      angle: dir * (airborne ? 540 + lethalForce * 360 : 95 + lethalForce * 110),
+      angle: dir * (airborne ? 720 + lethalForce * 360 : 220 + lethalForce * 140),
       duration,
-      ease: airborne ? 'Cubic.easeOut' : 'Quad.easeIn',
+      ease: 'Expo.easeOut',
     });
     for (const shadow of this.shadows) s.tweens.add({ targets: shadow, alpha: 0, duration: 180 });
   }

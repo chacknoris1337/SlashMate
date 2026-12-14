@@ -4246,17 +4246,6 @@ class Main extends SoloEffects {
         },
         { size: '20px', fill: 0x542d3c, stroke: 0xd67c84 },
       );
-      makeButton(this, 84, 72, 154, 36, 'Ничья', () => {
-        if (this.net) this.net.offerDraw();
-        else if (!this.over && this.countdown <= 0) {
-          const accepted = Math.random() < (this.aiDrawDesire ??= Math.random());
-          if (accepted) this.end({ winner: null, killer: null, reason: 'draw', score: this.battle.players.white.score.summary() });
-          else {
-            const note = this.add.text(W / 2, H / 2, 'Противник отклонил ничью', { fontSize: '28px', color: '#ffd166', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5).setDepth(140);
-            this.tweens.add({ targets: note, alpha: 0, y: note.y - 30, delay: 900, duration: 400, onComplete: () => note.destroy() });
-          }
-        }
-      }, { size: '18px', fill: 0x365447, stroke: 0x7be39a });
       this.add.circle(28, 116, 6, 0x7be39a);
       this.add.text(
         40,
@@ -4272,6 +4261,15 @@ class Main extends SoloEffects {
         stroke: 0x59637a,
       });
     }
+    makeButton(this, 260, 24, 190, 40, 'Предложить ничью', () => {
+      if (this.over || this.ending || this.countdown > 0) return;
+      if (this.net) this.net.offerDraw();
+      else {
+        const accepted = Math.random() < (this.aiDrawDesire ??= Math.random());
+        if (accepted) this.end({ winner: null, killer: null, reason: 'draw', score: this.battle.players.white.score.summary() });
+        else this.showDrawNotice('Бот отклонил предложение ничьей');
+      }
+    }, { size: '16px', fill: 0x365447, stroke: 0x7be39a });
     addMute(this, W - 90, 653);
     addFs(this, W - 90, 693);
     addSettings(this, W - 90, 733);
@@ -4541,6 +4539,42 @@ class Main extends SoloEffects {
     return GRADE_ORDER.reduce((a, k) => a + this.ratings[k], 0);
   }
 
+  showDrawNotice(message) {
+    const note = this.add.text(W / 2, 142, message, {
+      fontSize: '23px',
+      color: '#ffd166',
+      stroke: '#111722',
+      strokeThickness: 6,
+      backgroundColor: '#151c2bee',
+      padding: { x: 18, y: 10 },
+    }).setOrigin(0.5).setDepth(200);
+    this.tweens.add({ targets: note, alpha: 0, y: 118, delay: 1300, duration: 350, onComplete: () => note.destroy() });
+  }
+
+  closeDrawOffer() {
+    this.drawOfferView?.destroy();
+    this.drawOfferView = null;
+  }
+
+  showDrawOffer(onAccept, onDecline) {
+    if (this.drawOfferView) return;
+    const root = this.add.container(BX / 2, -70).setDepth(190);
+    root.add(this.add.rectangle(0, 0, 320, 108, 0x172033, 0.97).setStrokeStyle(3, 0xe3b26b));
+    root.add(this.add.text(0, -27, 'Соперник предлагает ничью', {
+      fontSize: '20px', color: '#f7e7c6', stroke: '#000', strokeThickness: 4,
+    }).setOrigin(0.5));
+    makeButton(this, -74, 24, 136, 38, 'Отклонить', () => {
+      this.closeDrawOffer();
+      onDecline();
+    }, { parent: root, size: '17px', fill: 0x703435, stroke: 0xf48a89 });
+    makeButton(this, 74, 24, 136, 38, 'Принять', () => {
+      this.closeDrawOffer();
+      onAccept();
+    }, { parent: root, size: '17px', fill: 0x365447, stroke: 0x7be39a });
+    this.drawOfferView = root;
+    this.tweens.add({ targets: root, y: 230, alpha: 1, duration: 260, ease: 'Back.easeOut' });
+  }
+
   updatePanel(kind, message, acceptDraw, declineDraw) {
     if (this.panel?.kind !== kind) {
       this.panel?.root.destroy();
@@ -4620,15 +4654,13 @@ class Main extends SoloEffects {
     if (net.drawReply) {
       const reply = net.drawReply;
       net.drawReply = null;
-      if (!reply.accepted) {
-        const note = this.add.text(W / 2, H / 2, 'Соперник отклонил ничью', { fontSize: '28px', color: '#ffd166', stroke: '#000', strokeThickness: 5 }).setOrigin(0.5).setDepth(140);
-        this.tweens.add({ targets: note, alpha: 0, y: note.y - 30, delay: 900, duration: 400, onComplete: () => note.destroy() });
-      }
+      if (!reply.accepted) this.showDrawNotice('Соперник отклонил предложение ничьей');
     }
     if (net.result) {
       const result = net.result;
       this.closeSettings?.();
       this.updatePanel(null);
+      this.closeDrawOffer();
       if (result.winner || result.reason === 'draw') this.end(result);
       else {
         this.over = true;
@@ -4643,10 +4675,8 @@ class Main extends SoloEffects {
       return;
     }
     if (net.drawNotice) {
-      this.updatePanel('drawOffer', 'Соперник предлагает завершить матч вничью.',
-        () => net.replyDraw(true), () => net.replyDraw(false));
-      return;
-    }
+      this.showDrawOffer(() => net.replyDraw(true), () => net.replyDraw(false));
+    } else this.closeDrawOffer();
     if (this.confirming) this.updatePanel('confirm', 'Выход из матча засчитается как поражение.');
     else if (net.status === 'recovering') this.updatePanel('recovering', 'Пробуем вернуться в матч…');
     else if (net.leaving) this.updatePanel('leaving', 'Ждём ответ сервера…');
@@ -4681,14 +4711,14 @@ class Main extends SoloEffects {
         return;
       }
       if (this.drawPrompt) {
-        this.updatePanel('drawOffer', 'Противник предлагает завершить матч вничью.',
+        this.showDrawOffer(
           () => {
             this.drawPrompt = false;
             this.end({ winner: null, killer: null, reason: 'draw', score: this.battle.players.white.score.summary() });
           },
-          () => { this.drawPrompt = false; this.updatePanel(null); });
-        return;
-      }
+          () => { this.drawPrompt = false; },
+        );
+      } else if (this.drawOfferView) this.closeDrawOffer();
       if (!this.yandexOpponent && !this.drawOfferUsed) {
         this.aiDrawClock -= dt;
         if (this.aiDrawClock <= 0) {
@@ -4736,6 +4766,7 @@ class Main extends SoloEffects {
     if (this.over || this.ending) return;
     if (!result.__delayed) {
       this.ending = true;
+      this.closeDrawOffer();
       this.showEndMarker(result);
       this.time.delayedCall(1000, () => this.end({ ...result, __delayed: true }));
       return;
