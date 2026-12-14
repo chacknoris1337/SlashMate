@@ -1105,14 +1105,16 @@ class Lobby extends Phaser.Scene {
   }
   findGame(useYandexSessions = false, queueOptions = null) {
     if (this.net || this._leaving) return;
+    const isFourPlayer = queueOptions?.format === 'ffa4' || queueOptions?.format === 'teams4';
     const isYandexBuild = Boolean(window.YaGames || window.ysdk);
-    const useGamePush = !useYandexSessions && isYandexBuild &&
+    const useGamePush = !isFourPlayer && !useYandexSessions && isYandexBuild &&
       (!window.SLASHMATE_WS_URL || Boolean(window.SLASHMATE_GAMEPUSH?.projectId));
     const session = useGamePush ? new GamePushOnline() : new Online(),
       generation = ++this.searchGeneration;
     session.gamePushMultiplayer = useGamePush;
     session.yandexSessions = useYandexSessions;
     session.clanBattle = queueOptions?.queue === 'clan';
+    session.format = queueOptions?.format || 'duel';
     selectedChallenger = null;
     this.net = session;
     this.showSearch(session);
@@ -1771,25 +1773,25 @@ class Lobby extends Phaser.Scene {
           parent: c,
         });
       }
+      if (window.SLASHMATE_WS_URL) {
+        makeButton(this, W / 2 - 101, 700, 190, 54, 'FFA · 4', () => this.findGame(false, { format: 'ffa4' }), {
+          fill: 0x315279, hover: 0x416b9b, stroke: 0x8fd3ff, size: '21px', parent: c,
+        });
+        makeButton(this, W / 2 + 101, 700, 190, 54, '2×2 · 4', () => this.findGame(false, { format: 'teams4' }), {
+          fill: 0x6a426f, hover: 0x80528f, stroke: 0xd7a5e3, size: '21px', parent: c,
+        });
+      }
     } else {
-      const find = makeButton(this, W / 2, 621, 410, 74, 'Найти игру', () => this.findGame(false), {
-        fill: 0xf2b01e,
-        hover: 0xffc84a,
-        stroke: 0xffdc82,
-        size: '38px',
-        color: '#271909',
-        parent: c,
-      });
-      find.txt.x += 24;
-      find.txt.setFontStyle('bold');
-      const g = add(this.add.graphics());
-      g.lineStyle(2.8, 0x382511, 1);
-      const gx = find.txt.x - find.txt.width / 2 - 34;
-      g.strokeCircle(gx, 621, 18);
-      g.strokeEllipse(gx, 621, 17, 36);
-      g.lineBetween(gx - 18, 621, gx + 18, 621);
-      g.lineBetween(gx - 15, 612, gx + 15, 612);
-      g.lineBetween(gx - 15, 630, gx + 15, 630);
+      const queues = [
+        { x: W / 2 - 154, title: '1×1 · Онлайн', format: undefined, fill: 0xf2b01e, hover: 0xffc84a, stroke: 0xffdc82 },
+        { x: W / 2, title: 'FFA · 4', format: 'ffa4', fill: 0x315279, hover: 0x416b9b, stroke: 0x8fd3ff },
+        { x: W / 2 + 154, title: '2×2 · 4', format: 'teams4', fill: 0x6a426f, hover: 0x80528f, stroke: 0xd7a5e3 }
+      ];
+      for (const queue of queues) {
+        makeButton(this, queue.x, 621, 146, 70, queue.title, () => this.findGame(false, queue.format ? { format: queue.format } : null), {
+          fill: queue.fill, hover: queue.hover, stroke: queue.stroke, size: '21px', parent: c,
+        });
+      }
     }
     yandexLoadingReady();
   }
@@ -3741,6 +3743,18 @@ class Lobby extends Phaser.Scene {
       add = (object) => { c.add(object); return object; },
       articles = [
         {
+          tag: 'ОНЛАЙН',
+          title: 'Аккаунты и общий ELO',
+          text: 'Создайте аккаунт, чтобы сохранять прогресс в облаке и участвовать в общей таблице. Новые игроки начинают с 400 ELO.',
+          image: 'white_king',
+        },
+        {
+          tag: 'СЕТЕВЫЕ БОИ',
+          title: 'Результат матча без задержки',
+          text: 'Убрали завершающий эффект, который мог мешать игре: итог матча показывается сразу.',
+          image: 'white_queen',
+        },
+        {
           tag: 'МАСТЕРСКАЯ',
           title: 'Новые рецепты крафта',
           text: 'Откройте рецепты Канцлера, Кузнечика, Даббабы, Торпеды, Драконбишопа и Архибишопа.',
@@ -3773,11 +3787,11 @@ class Lobby extends Phaser.Scene {
       fontFamily: 'Georgia, serif', fontSize: '17px', fontStyle: 'bold', color: '#d9b873',
       stroke: '#171b22', strokeThickness: 4,
     }));
-    add(this.add.text(530, 143, 'В игре появились\nновые возможности', {
+    add(this.add.text(530, 143, 'Аккаунты и общий ELO\nтеперь в игре', {
       fontFamily: 'Georgia, serif', fontSize: '30px', fontStyle: 'bold', color: '#f4e8cf',
       stroke: '#171b22', strokeThickness: 5, lineSpacing: 3,
     }));
-    add(this.add.text(530, 226, 'Новые рецепты, задания и награды —\nсоберите свою коллекцию по-своему.', {
+    add(this.add.text(530, 226, 'Сохраняйте прогресс в облаке\nи начинайте рейтинг с 400 ELO.', {
       fontFamily: 'Georgia, serif', fontSize: '19px', color: '#c7ced9',
       stroke: '#171b22', strokeThickness: 4, lineSpacing: 4,
     }));
@@ -4095,7 +4109,7 @@ class Main extends SoloEffects {
     fitCam(this);
     animBg(this, true, !!this.challenger);
     this.board();
-    this.worldView = new BattleView(this, this.mySide, !!(this.net || this.yandexMatch));
+    this.worldView = new BattleView(this, this.mySide, !!(this.net || this.yandexMatch), this.net?.info?.format || 'duel');
     this.ui();
     this.setupCountdown();
     if (this.yandexMatch && this.battle) {
@@ -4132,7 +4146,7 @@ class Main extends SoloEffects {
     const slot = this.selected,
       card = this.lastFrame.hand[slot],
       rev = this.lastFrame.rev;
-    const action = { slot, card, c, r: this.mySide === 'black' ? ROWS - 1 - r : r, rev };
+    const action = { slot, card, c, r: this.net?.info?.format === 'duel' && this.mySide === 'black' ? ROWS - 1 - r : r, rev };
     if (this.net) {
       if (this.lastFrame.phase === 'playing' && !this.lastFrame.pause) this.net.play(action);
       return;
@@ -4203,7 +4217,8 @@ class Main extends SoloEffects {
         cell.on('pointerup', () => cell.setFillStyle(col, 1));
       }
     this.add.rectangle(BX + BW / 2, BY + BH / 2, BW + 10, BH + 10).setStrokeStyle(8, 0x5b4636);
-    magicText(this, BX + BW * 0.22, 20, 'SLASHMATE', {
+    // Keep the logo in the board's clear center lane, away from the menu/draw controls.
+    magicText(this, W / 2, 20, 'SLASHMATE', {
       fontSize: '28px',
       stroke: '#241a10',
       strokeThickness: 6,
@@ -4250,10 +4265,11 @@ class Main extends SoloEffects {
       this.add.text(
         40,
         116,
-        this.net ? (this.net.info.clanBattle ? 'Клан · 1×1' : 'Онлайн · 1×1') : 'Яндекс · асинхронно',
+        this.net ? (this.net.info.clanBattle ? 'Клан · 1×1' : this.net.info.format === 'ffa4' ? 'Онлайн · FFA' : this.net.info.format === 'teams4' ? 'Онлайн · 2 на 2' : 'Онлайн · 1×1') : 'Яндекс · асинхронно',
         { fontSize: '17px', color: '#9be7b7' },
       ).setOrigin(0, 0.5);
-      this.add.text(20, 146, 'Вы играете\nза белых', { fontSize: '17px', color: '#dedcf0' });
+      const fourPlayerSideNames = { nw: 'северо-запад', ne: 'северо-восток', se: 'юго-восток', sw: 'юго-запад' };
+      this.add.text(20, 146, this.mySide in fourPlayerSideNames ? `Вы играете\nза угол ${fourPlayerSideNames[this.mySide]}` : 'Вы играете\nза белых', { fontSize: '17px', color: '#dedcf0' });
     } else {
       makeButton(this, 84, 24, 140, 40, '☰ Меню', () => goScene(this, 'lobby'), {
         size: '20px',
@@ -4261,8 +4277,8 @@ class Main extends SoloEffects {
         stroke: 0x59637a,
       });
     }
-    makeButton(this, 260, 24, 190, 40, 'Предложить ничью', () => {
-      if (this.over || this.ending || this.countdown > 0) return;
+    if (!this.net || this.net.info.format === 'duel') makeButton(this, 260, 24, 190, 40, 'Предложить ничью', () => {
+      if (this.over || this.countdown > 0) return;
       if (this.net) this.net.offerDraw();
       else {
         const accepted = Math.random() < (this.aiDrawDesire ??= Math.random());
@@ -4677,7 +4693,7 @@ class Main extends SoloEffects {
     if (net.drawNotice) {
       this.showDrawOffer(() => net.replyDraw(true), () => net.replyDraw(false));
     } else this.closeDrawOffer();
-    if (this.confirming) this.updatePanel('confirm', 'Выход из матча засчитается как поражение.');
+    if (this.confirming) this.updatePanel('confirm', net.info?.format === 'ffa4' || net.info?.format === 'teams4' ? 'Выход выбывает из боя. Матч продолжится для остальных.' : 'Выход из матча засчитается как поражение.');
     else if (net.status === 'recovering') this.updatePanel('recovering', 'Пробуем вернуться в матч…');
     else if (net.leaving) this.updatePanel('leaving', 'Ждём ответ сервера…');
     else if (frame?.pause) {
@@ -4695,7 +4711,6 @@ class Main extends SoloEffects {
         this.bgTile.tilePositionX += dt * 0.015;
         this.bgTile.tilePositionY += dt * 0.01;
       }
-      if (this.ending) return;
       if (this.net) {
         this.networkUpdate(dt);
         return;
@@ -4741,41 +4756,14 @@ class Main extends SoloEffects {
       softErr(e);
     }
   }
-  showEndMarker(result) {
-    const sides = result.reason === 'draw'
-      ? result.drawKind === 'kings' ? ['white', 'black'] : []
-      : [result.winner === 'white' ? 'black' : 'white'];
-    for (const side of sides) {
-      const x = BX + BW / 2 + 55;
-      const y = side === 'white' ? BY + BH - CELL * 0.75 : BY + CELL * 0.75;
-      if (result.reason === 'surrender') {
-        const flag = this.add.graphics().setDepth(115);
-        flag.lineStyle(5, 0x111111, 1).lineBetween(x - 17, y - 22, x - 17, y + 24);
-        flag.fillStyle(0xffffff, 1);
-        flag.fillPoints([{ x: x - 14, y: y - 21 }, { x: x + 19, y: y - 12 }, { x: x - 14, y: y - 2 }], true);
-        flag.lineStyle(2, 0x222222, 1).strokePoints([{ x: x - 14, y: y - 21 }, { x: x + 19, y: y - 12 }, { x: x - 14, y: y - 2 }], true);
-      } else {
-        const badge = this.add.circle(x, y, 34, 0xe33c48).setStrokeStyle(4, 0x171717).setDepth(115);
-        const key = side + '_king';
-        if (this.textures.exists(key)) this.add.image(x, y, key).setDisplaySize(42, 42).setTint(0x101010).setDepth(116);
-        if (result.reason === 'draw') this.add.text(x, y - 1, '＝', { fontFamily: 'Georgia, serif', fontSize: '34px', color: '#111111', stroke: '#fff', strokeThickness: 1 }).setOrigin(0.5).setDepth(117);
-      }
-    }
-  }
   end(result) {
-    if (this.over || this.ending) return;
-    if (!result.__delayed) {
-      this.ending = true;
-      this.closeDrawOffer();
-      this.showEndMarker(result);
-      this.time.delayedCall(1000, () => this.end({ ...result, __delayed: true }));
-      return;
-    }
-    this.ending = false;
+    if (this.over) return;
+    this.closeDrawOffer();
     this.over = true;
     setYandexGameplay(false);
     const draw = result.reason === 'draw';
-    const won = result.winner === this.mySide;
+    const myTeam = this.mySide === 'nw' || this.mySide === 'se' ? 'sun' : this.mySide === 'ne' || this.mySide === 'sw' ? 'moon' : null;
+    const won = result.winner === this.mySide || Boolean(result.winnerTeam && myTeam === result.winnerTeam);
     if (this.net?.info?.clanBattle && result.winner) {
       void recordClanBattle(won).catch((error) => console.warn('Clan battle points could not be saved', error));
     }

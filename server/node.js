@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { Arena } from './arena.js';
 import { ClanError, ClanStore } from './clans.js';
+import { AccountError, AccountStore, accountSessionCookie, clearAccountSessionCookie } from './accounts.js';
 import { STEP } from './match.js';
 
 const ROOT = resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
@@ -48,6 +49,122 @@ async function readJson(request, limit = 4096) {
   } catch {
     throw new ClanError('invalid-json', 'Expected a JSON object.');
   }
+}
+
+function accountJsonResponse(response, status, data, headers = {}) {
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'no-referrer',
+    ...headers,
+  });
+  response.end(JSON.stringify(data));
+}
+
+function secureCookie(request) {
+  return process.env.NODE_ENV === 'production' || String(request.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https';
+}
+
+function sameOrigin(request) {
+  const origin = request.headers.origin;
+  if (!origin) return request.headers['sec-fetch-site'] !== 'cross-site';
+  try {
+    return new URL(origin).host === request.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+async function serveAccountApi(request, response, accounts, authLimiter) {
+  const { pathname } = new URL(request.url, 'http://localhost');
+  if (!['GET', 'POST', 'PUT'].includes(request.method)) {
+    accountJsonResponse(response, 405, { ok: false, code: 'method', error: 'Метод не поддерживается.' }, { allow: 'GET, POST, PUT' });
+    return;
+  }
+  if (['POST', 'PUT'].includes(request.method) && !sameOrigin(request)) {
+    accountJsonResponse(response, 403, { ok: false, code: 'origin', error: 'Запрос отклонён.' });
+    return;
+  }
+  try {
+    if (pathname === '/api/account/me' && request.method === 'GET') {
+      const account = await accounts.accountFromCookie(request.headers.cookie);
+      if (!account) accountJsonResponse(response, 401, { ok: false, code: 'unauthenticated', error: 'Войдите в аккаунт.' });
+      else accountJsonResponse(response, 200, { ok: true, account });
+      return;
+    }
+    if (pathname === '/api/account/leaderboard' && request.method === 'GET') {
+      accountJsonResponse(response, 200, { ok: true, entries: await accounts.leaderboard(50) });
+      return;
+    }
+    if (pathname === '/api/account/save' && ['GET', 'PUT'].includes(request.method)) {
+      const account = await accounts.accountFromCookie(request.headers.cookie);
+      if (!account) {
+        accountJsonResponse(response, 401, { ok: false, code: 'unauthenticated', error: 'Войдите в аккаунт.' });
+        return;
+      }
+      if (request.method === 'GET') accountJsonResponse(response, 200, { ok: true, profile: await accounts.loadSave(account.id) });
+      else {
+        const data = await readJson(request, 200 * 1024);
+        const profile = await accounts.saveProfile(account.id, data.profile);
+        accountJsonResponse(response, 200, { ok: true, profile });
+      }
+      return;
+    }
+    if (pathname === '/api/account/logout' && request.method === 'POST') {
+      await accounts.logout(request.headers.cookie);
+      accountJsonResponse(response, 200, { ok: true }, { 'set-cookie': clearAccountSessionCookie(secureCookie(request)) });
+      return;
+    }
+    if (!['/api/account/register', '/api/account/login'].includes(pathname) || request.method !== 'POST') {
+      accountJsonResponse(response, 404, { ok: false, code: 'route', error: 'Маршрут аккаунта не найден.' });
+      return;
+    }
+    if (!authLimiter.allow(request.socket.remoteAddress || 'unknown')) {
+      accountJsonResponse(response, 429, { ok: false, code: 'rate-limit', error: 'Слишком много попыток. Подождите 15 минут.' }, { 'retry-after': '900' });
+      return;
+    }
+    const data = await readJson(request, 2048);
+    const result = pathname.endsWith('/register') ? await accounts.register(data) : await accounts.login(data);
+    accountJsonResponse(response, 200, { ok: true, account: result.account }, {
+      'set-cookie': accountSessionCookie(result.token, result.maxAge, secureCookie(request)),
+    });
+  } catch (error) {
+    const status = error instanceof AccountError
+      ? error.code === 'username-taken' ? 409
+        : error.code === 'unavailable' ? 503
+          : error.code === 'credentials' ? 401
+            : error.code === 'save-too-large' ? 413
+              : 400
+      : error instanceof ClanError
+        ? error.code === 'too-large' ? 413 : 400
+        : 500;
+    if (status === 500) console.error('Account API request failed', error);
+    accountJsonResponse(response, status, {
+      ok: false,
+      code: error instanceof AccountError || error instanceof ClanError ? error.code : 'internal',
+      error: status === 500 ? 'Внутренняя ошибка сервера.' : error.message,
+    });
+  }
+}
+
+function createAuthLimiter() {
+  const attempts = new Map();
+  const interval = 15 * 60 * 1000;
+  const max = 12;
+  return {
+    allow(key) {
+      const now = Date.now();
+      let entry = attempts.get(key);
+      if (!entry || entry.until <= now) entry = { count: 0, until: now + interval };
+      if (entry.count >= max) return false;
+      entry.count++;
+      attempts.set(key, entry);
+      if (attempts.size > 1000)
+        for (const [ip, value] of attempts) if (value.until <= now) attempts.delete(ip);
+      return true;
+    },
+  };
 }
 
 async function serveClanApi(request, response, clans) {
@@ -96,8 +213,9 @@ async function serveClanApi(request, response, clans) {
   }
 }
 
-async function serveAsset(request, response, clans) {
+async function serveAsset(request, response, clans, accounts, authLimiter) {
   const url = new URL(request.url, 'http://localhost');
+  if (url.pathname.startsWith('/api/account/')) return serveAccountApi(request, response, accounts, authLimiter);
   if (url.pathname.startsWith('/api/clans')) return serveClanApi(request, response, clans);
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     response.writeHead(405, { allow: 'GET, HEAD' }).end();
@@ -165,11 +283,13 @@ function adaptSocket(socket) {
   };
 }
 
-export function createGameServer({ clanStore, clanFilePath } = {}) {
+export function createGameServer({ clanStore, clanFilePath, accountStore } = {}) {
   const clans = clanStore || (clanFilePath ? new ClanStore(clanFilePath) : new ClanStore());
-  const arena = new Arena({ clans });
+  const accounts = accountStore || new AccountStore({ databaseUrl: process.env.DATABASE_URL });
+  const authLimiter = createAuthLimiter();
+  const arena = new Arena({ clans, accounts });
   const server = createServer((request, response) => {
-    void serveAsset(request, response, clans).catch((error) => {
+    void serveAsset(request, response, clans, accounts, authLimiter).catch((error) => {
       console.error('HTTP request failed', error);
       if (!response.headersSent) response.writeHead(500);
       response.end('Internal server error');
@@ -194,11 +314,25 @@ export function createGameServer({ clanStore, clanFilePath } = {}) {
       socket.destroy();
       return;
     }
-    sockets.handleUpgrade(request, socket, head, (ws) => {
-      sockets.emit('connection', ws, request);
+    const origin = request.headers.origin;
+    if (origin) {
+      try {
+        if (new URL(origin).host !== request.headers.host) throw new Error('Cross-origin websocket rejected');
+      } catch {
+        socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+        socket.destroy();
+        return;
+      }
+    }
+    void accounts.accountFromCookie(request.headers.cookie).catch(() => null).then((account) => {
+      if (socket.destroyed) return;
+      request.account = account;
+      sockets.handleUpgrade(request, socket, head, (ws) => {
+        sockets.emit('connection', ws, request);
+      });
     });
   });
-  sockets.on('connection', (socket) => arena.connect(adaptSocket(socket)));
+  sockets.on('connection', (socket, request) => arena.connect(adaptSocket(socket), Date.now(), request.account));
 
   return {
     arena,
@@ -221,6 +355,7 @@ export function createGameServer({ clanStore, clanFilePath } = {}) {
         await new Promise((resolveClose, reject) =>
           server.close((error) => (error ? reject(error) : resolveClose())),
         );
+      await accounts.close();
     },
   };
 }

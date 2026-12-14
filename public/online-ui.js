@@ -39,7 +39,7 @@ export function searchPanel(scene, net, mode, cancel) {
   const { root, add, text, button } = panel(scene, 680, 474);
   text(
     -194,
-    net.clanBattle ? 'CLAN WAR · LIVE 1V1' : net.gamePushMultiplayer ? 'GAMEPUSH · LIVE 1V1' : net.yandexSessions ? 'YANDEX MULTIPLAYER · ASYNC 1V1' : 'ГЛОБАЛЬНАЯ ОЧЕРЕДЬ   /   1 НА 1',
+    net.clanBattle ? 'CLAN WAR · LIVE 1V1' : net.gamePushMultiplayer ? 'GAMEPUSH · LIVE 1V1' : net.yandexSessions ? 'YANDEX MULTIPLAYER · ASYNC 1V1' : net.format === 'ffa4' ? 'ГЛОБАЛЬНАЯ ОЧЕРЕДЬ   /   FFA · 4 ИГРОКА' : net.format === 'teams4' ? 'ГЛОБАЛЬНАЯ ОЧЕРЕДЬ   /   2 НА 2' : 'ГЛОБАЛЬНАЯ ОЧЕРЕДЬ   /   1 НА 1',
     17,
     gold,
   );
@@ -87,7 +87,11 @@ export function searchPanel(scene, net, mode, cancel) {
       ? 'Победа приносит клану 3 очка, поражение — 1. Ищем игрока из другого клана.'
       : net.yandexSessions
         ? 'Соперник из сохранённых партий Yandex Games. Это асинхронный, не одновременный матч.'
-        : mode === 'standard'
+        : net.format === 'ffa4'
+          ? 'Каждый против каждого. Матч начнётся, когда найдутся ещё три игрока.'
+          : net.format === 'teams4'
+            ? 'Автоматически соберём две команды по два игрока. Союзники будут в диагональных углах.'
+            : mode === 'standard'
           ? 'Режим: Стандарт'
           : `${MODES[mode].name} — при совпадении выбора.\nИначе играем в «Стандарт».`,
     18,

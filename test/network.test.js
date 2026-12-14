@@ -2,10 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createGameServer } from '../server/node.js';
+import { AccountStore } from '../server/accounts.js';
+import WebSocket from 'ws';
 
 // Exercise the same standalone Node server used for public deployment.
-async function server(t) {
-  const app = createGameServer();
+async function server(t, options = {}) {
+  const app = createGameServer(options);
   const address = await app.listen(0, '127.0.0.1');
   t.after(() => app.close());
   return `http://127.0.0.1:${address.port}/`;

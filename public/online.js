@@ -12,7 +12,7 @@ const errors = {
 export const denied = {
   inactive: 'Дождитесь начала боя',
   hand: 'Карты обновились',
-  half: 'Только на своей половине!',
+  half: 'Только в своей зоне размещения!',
   mana: 'Не хватает очков',
   busy: 'Клетка занята',
 };
@@ -49,6 +49,7 @@ export class Online {
 
   search(deck, masters, mode, queueOptions = null) {
     this.join = { type: 'join', deck, masters, mode };
+    if (queueOptions?.format === 'ffa4' || queueOptions?.format === 'teams4') this.join.format = queueOptions.format;
     if (queueOptions?.queue === 'clan' && typeof queueOptions.playerId === 'string') {
       this.join.queue = 'clan';
       this.join.playerId = queueOptions.playerId;

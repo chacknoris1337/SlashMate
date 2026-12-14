@@ -34,11 +34,13 @@ function send(peer, message) {
 // One FIFO, independent of deck, selected variant, ELO, location or device.
 // Sockets never receive the other seat's hand, reconnect ticket or inventory.
 export class Arena {
-  constructor({ clans = new ClanStore() } = {}) {
+  constructor({ clans = new ClanStore(), accounts = null } = {}) {
     this.clans = clans;
+    this.accounts = accounts;
     this.peers = new Set();
     this.queue = new Set();
     this.clanQueue = new Set();
+    this.formatQueues = new Map([['ffa4', new Set()], ['teams4', new Set()]]);
     this.matches = new Set();
     this.sessions = new Map();
   }
@@ -47,8 +49,8 @@ export class Arena {
     return !this.peers.size && !this.sessions.size;
   }
 
-  connect(socket, now = Date.now()) {
-    const peer = { socket, seat: null, since: now, heard: now, ping: now, window: now, count: 0 };
+  connect(socket, now = Date.now(), account = null) {
+    const peer = { socket, seat: null, accountId: account?.id || null, since: now, heard: now, ping: now, window: now, count: 0 };
     this.peers.add(peer);
     socket.addEventListener('message', (e) => this.receive(peer, e.data, Date.now()));
     socket.addEventListener('close', () => this.drop(peer, Date.now()));
@@ -77,6 +79,7 @@ export class Arena {
       if (message.type === 'resume') return this.resume(peer, message.ticket, now);
       if (message.type !== 'join' || !validDeck(message)) return this.reject(peer, 'deck', now);
       const clanBattle = message.queue === 'clan';
+      const format = ['ffa4', 'teams4'].includes(message.format) && !clanBattle ? message.format : 'duel';
       let clan = null;
       if (clanBattle) {
         clan = this.clans.membership(message.playerId);
@@ -94,23 +97,27 @@ export class Arena {
         masters: message.masters,
         mode: message.mode,
         playerId: clanBattle ? message.playerId : null,
+        accountId: peer.accountId || null,
         clanId: clan?.id ?? null,
         clanName: clan?.name ?? null,
         clanBattle,
+        format,
         send(data) {
           send(this.peer, data);
         },
       };
       if (clanBattle) this.clanQueue.add(peer.seat);
-      else this.queue.add(peer.seat);
-      send(peer, { type: 'queued', clanBattle });
+      else if (format === 'duel') this.queue.add(peer.seat);
+      else this.formatQueues.get(format).add(peer.seat);
+      send(peer, { type: 'queued', clanBattle, format });
       if (clanBattle) this.pairClan(now);
-      else this.pair(now);
+      else if (format === 'duel') this.pair(now);
+      else this.pairFour(format, now);
       return;
     }
     if (message.type === 'cancel' || message.type === 'leave') {
       if (p.match) p.match.leave(p, now);
-      else if (this.queue.has(p) || this.clanQueue.has(p)) this.drop(peer, now);
+      else if (this.queue.has(p) || this.clanQueue.has(p) || [...this.formatQueues.values()].some((queue) => queue.has(p))) this.drop(peer, now);
       return;
     }
     if (p.result) {
@@ -136,6 +143,15 @@ export class Arena {
     }
   }
 
+  pairFour(format, now) {
+    const queue = this.formatQueues.get(format);
+    while (queue?.size >= 4) {
+      const seats = [...queue].slice(0, 4);
+      for (const seat of seats) queue.delete(seat);
+      this.startMatch(seats[0], seats[1], now, format, seats.slice(2));
+    }
+  }
+
   pairClan(now) {
     const queued = [...this.clanQueue];
     while (queued.length >= 2) {
@@ -158,7 +174,7 @@ export class Arena {
     }
   }
 
-  startMatch(white, black, now) {
+  startMatch(white, black, now, format = 'duel', extraSeats = []) {
     const match = new Match(white, black, now, (finished, time, winner, reason) => {
       this.matches.delete(finished);
       for (const seat of finished.seats) seat.expires = time + RESULT_TTL;
@@ -169,7 +185,12 @@ export class Arena {
           console.error('Clan battle statistics could not be saved', error);
         }
       }
-    });
+      if (finished.ranked && this.accounts && (winner || reason === 'draw')) {
+        void this.accounts.recordRankedMatch(finished, winner || 'draw').catch((error) => {
+          console.error('Ranked result could not be saved', error);
+        });
+      }
+    }, format, extraSeats);
     this.matches.add(match);
     for (const seat of match.seats) {
       this.sessions.set(seat.ticket, seat);
@@ -206,6 +227,7 @@ export class Arena {
       p.peer = null;
       this.queue.delete(p);
       this.clanQueue.delete(p);
+      for (const queue of this.formatQueues.values()) queue.delete(p);
       p.match?.disconnect(p, now);
     }
     try {

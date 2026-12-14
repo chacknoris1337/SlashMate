@@ -26,23 +26,28 @@ function interpolate(sprite, dt) {
 // Both players see themselves in white at the bottom. Vertical reflection keeps
 // the same column numbers (including the left cell of a two-cell wall).
 export class BattleView {
-  constructor(scene, side, online) {
+  constructor(scene, side, online, format = 'duel') {
     this.s = scene;
-    this.flip = side === 'black';
+    this.playerSide = side;
+    this.format = format;
+    this.flip = format === 'duel' && side === 'black';
     this.online = online;
     this.units = new Map();
     this.towers = new Map();
     this.bullets = new Map();
     this.zones = new Map();
     this.lastTime = null;
-    if (scene.mode === 'fog') scene.setupFog();
+    if (scene.mode === 'fog') scene.setupFog(format, side);
   }
 
   y(value) {
     return this.flip ? mirrorY(value) : value;
   }
   side(value) {
-    return this.flip && value !== 'neutral' ? other(value) : value;
+    if (this.flip && value !== 'neutral') return other(value);
+    if (value === 'nw' || value === 'se') return 'white';
+    if (value === 'ne' || value === 'sw') return 'black';
+    return value;
   }
 
   sync(frame) {
@@ -59,6 +64,7 @@ export class BattleView {
       let tower = this.towers.get(t.id);
       if (!tower) {
         tower = new TowerSprite(s, t.x, this.y(t.y), this.side(t.side));
+        tower.battleSide = t.side;
         this.towers.set(t.id, tower);
       }
       tower.bar.width = CELL * 1.3 * (t.hp / TOWER.hp);
@@ -70,6 +76,7 @@ export class BattleView {
         start = !u;
       if (start) {
         u = new PieceSprite(s, data.x, y, this.side(data.side), data.type, data.master);
+        u.battleSide = data.side;
         this.units.set(data.id, u);
         if (!first && data.drop === undefined) {
           const king = u.type === 'king';
@@ -154,8 +161,13 @@ export class BattleView {
     }
     for (const z of this.zones.values()) s.updateZone(z, dt);
     if (s.mode === 'fog') {
-      s.fogCache.white = [...this.units.values(), ...this.towers.values()].filter(
-        (u) => u.side === 'white' && !u.cfg?.obstacle && u.landed !== false,
+      const allies = (candidate) => this.format === 'teams4'
+        ? (this.playerSide === 'nw' || this.playerSide === 'se'
+          ? candidate === 'nw' || candidate === 'se'
+          : candidate === 'ne' || candidate === 'sw')
+        : candidate === this.playerSide;
+      s.fogCache.sources = [...this.units.values(), ...this.towers.values()].filter(
+        (u) => (this.format === 'duel' ? u.side === 'white' : allies(u.battleSide)) && !u.cfg?.obstacle && u.landed !== false,
       );
       s.fogUpdate(dt);
     }

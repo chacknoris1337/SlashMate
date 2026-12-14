@@ -1,5 +1,5 @@
 import { Battle } from '../public/battle.js';
-import { other, payout } from '../public/rules.js';
+import { other, payout, FOUR_PLAYER_SIDES } from '../public/rules.js';
 
 export const STEP = 40;
 export const GRACE = 25000;
@@ -9,12 +9,18 @@ const COUNTDOWN = 3000;
 // One simulation and clock per pair. All mutation happens synchronously on
 // the single coordinator; a websocket only controls its own assigned seat.
 export class Match {
-  constructor(white, black, now, onFinish) {
+  constructor(white, black, now, onFinish, format = 'duel', extraSeats = []) {
     this.id = crypto.randomUUID();
-    this.seats = [white, black];
-    this.clanBattle = Boolean(white.clanId && black.clanId && white.clanId !== black.clanId);
-    this.mode = white.mode === black.mode ? white.mode : 'standard';
-    this.battle = new Battle({ mode: this.mode, white, black });
+    this.format = format;
+    this.seats = [white, black, ...extraSeats];
+    this.clanBattle = format === 'duel' && Boolean(white.clanId && black.clanId && white.clanId !== black.clanId);
+    this.ranked = format === 'duel' && Boolean(white.accountId && black.accountId && white.accountId !== black.accountId);
+    this.mode = this.seats.every((seat) => seat.mode === white.mode) ? white.mode : 'standard';
+    const isFourPlayer = format === 'ffa4' || format === 'teams4';
+    const players = isFourPlayer
+      ? Object.fromEntries(this.seats.map((seat, index) => [FOUR_PLAYER_SIDES[index], seat]))
+      : null;
+    this.battle = new Battle({ mode: this.mode, white, black, format, players });
     this.phase = 'loading';
     this.countdown = COUNTDOWN;
     this.startBy = now + READY_LIMIT;
@@ -23,7 +29,7 @@ export class Match {
     this.onFinish = onFinish;
     for (const [index, p] of this.seats.entries()) {
       p.match = this;
-      p.side = index === 0 ? 'white' : 'black';
+      p.side = format === 'ffa4' || format === 'teams4' ? FOUR_PLAYER_SIDES[index] : index === 0 ? 'white' : 'black';
       p.ticket = crypto.randomUUID();
       p.ready = false;
       p.grace = GRACE;
@@ -34,6 +40,8 @@ export class Match {
         side: p.side,
         ticket: p.ticket,
         mode: this.mode,
+        format: this.format,
+        ranked: this.ranked,
         masters: p.masters,
         ...(this.clanBattle
           ? {
@@ -74,6 +82,10 @@ export class Match {
   }
 
   offerDraw(p, now) {
+    if (this.format !== 'duel') {
+      p.send({ type: 'drawReply', accepted: false, code: 'unavailable' });
+      return;
+    }
     if (this.phase !== 'playing' || this.missing || this.drawOffer) {
       p.send({ type: 'drawReply', accepted: false, code: 'unavailable' });
       return;
@@ -153,16 +165,29 @@ export class Match {
     this.lastSent = now;
   }
 
+  forfeitSeat(p, reason, now) {
+    if (!this.seats.includes(p)) return;
+    this.battle.eliminate(p.side);
+    this.seats = this.seats.filter((seat) => seat !== p);
+    p.match = null;
+    p.expires = now + 90000;
+    const opponent = this.battle.sides.find((side) => this.battle.isEnemy(side, p.side));
+    p.result = { type: 'result', id: this.id, winner: opponent, winnerTeam: this.format === 'teams4' && opponent ? this.battle.teamOf(opponent) : null, format: this.format, reason, score: this.battle.players[p.side].score.summary(), killer: this.battle.killer, reward: payout(false, this.battle.players[p.side].score.points) };
+    p.send(p.result);
+    if (this.battle.winner || this.battle.draw) this.finish(this.battle.winner, this.battle.draw ? 'draw' : reason, now);
+  }
+
   leave(p, now) {
-    // A cancel racing with the initial pairing must not count as a ranked loss.
     if (this.phase === 'loading') this.finish(null, 'cancelled', now);
-    else this.finish(other(p.side), 'surrender', now);
+    else if (this.format === 'duel') this.finish(other(p.side), 'surrender', now);
+    else this.forfeitSeat(p, 'surrender', now);
   }
 
   expire(p, now) {
     if (this.phase === 'loading' || this.seats.every((s) => s.absentSince !== null))
       this.finish(null, 'cancelled', now);
-    else this.finish(other(p.side), 'disconnect', now);
+    else if (this.format === 'duel') this.finish(other(p.side), 'disconnect', now);
+    else this.forfeitSeat(p, 'disconnect', now);
   }
 
   finish(winner, reason, now) {
@@ -174,11 +199,13 @@ export class Match {
         type: 'result',
         id: this.id,
         winner,
+        winnerTeam: this.battle.winnerTeam,
+        format: this.format,
         reason,
         drawKind: reason === 'draw' && this.battle.draw ? 'kings' : null,
         score,
         killer: this.battle.killer,
-        reward: winner ? payout(winner === p.side, score.points) : reason === 'draw' ? { delta: 0, gain: 0, eloB: 0, tokB: 0 } : null,
+        reward: winner ? payout(winner === p.side || (this.battle.winnerTeam && this.battle.teamOf(p.side) === this.battle.winnerTeam), score.points) : reason === 'draw' ? { delta: 0, gain: 0, eloB: 0, tokB: 0 } : null,
         state: this.state(p, now),
       };
       p.match = null;

@@ -9,6 +9,8 @@ const BW = COLS * CELL,
   BH = ROWS * CELL,
   BX = (W - BW) / 2,
   BY = 42;
+const FOUR_PLAYER_SIDES = ['nw', 'ne', 'se', 'sw'];
+const FOUR_PLAYER_TEAMS = { nw: 'sun', se: 'sun', ne: 'moon', sw: 'moon' };
 const MANA_INTERVAL = 1350,
   MAX_MANA = 20;
 const TOWER = { hp: 340, radius: 52 };
@@ -915,6 +917,8 @@ function payout(won, points, boss = false) {
 export {
   W,
   H,
+  FOUR_PLAYER_SIDES,
+  FOUR_PLAYER_TEAMS,
   COLS,
   ROWS,
   CELL,

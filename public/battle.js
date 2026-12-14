@@ -10,6 +10,8 @@ import {
   BH,
   MANA_INTERVAL,
   MAX_MANA,
+  FOUR_PLAYER_SIDES,
+  FOUR_PLAYER_TEAMS,
   cardConfig,
   cellX,
   cellY,
@@ -33,8 +35,9 @@ class Tower {
     this.world = world;
     this.id = world.nextId++;
     this.side = side;
-    this.x = BX + BW / 2;
-    this.y = BY + (side === 'white' ? ROWS - 0.9 : 0.9) * CELL;
+    const home = world.home(side);
+    this.x = home.x;
+    this.y = home.y;
     this.hp = this.max = TOWER.hp;
     this.dead = false;
   }
@@ -66,9 +69,13 @@ function player({ deck, masters = [], mana = 0, energy = 1 }) {
 // The same model runs locally for solo games and exclusively on the worker in PvP.
 // The network boundary is play() -> step() -> frame(); no renderer objects cross it.
 export class Battle {
-  constructor({ mode, white, black }) {
+  constructor({ mode, white, black, format = 'duel', players: playerSeats = null }) {
     this.mode = mode;
-    this.players = { white: player(white), black: player(black) };
+    this.format = format;
+    this.sides = format === 'ffa4' || format === 'teams4' ? FOUR_PLAYER_SIDES.slice() : ['white', 'black'];
+    this.players = format === 'ffa4' || format === 'teams4'
+      ? Object.fromEntries(this.sides.map((side) => [side, player(playerSeats?.[side] || white || black)]))
+      : { white: player(white), black: player(black) };
     this.manaInterval = mode === 'blitz' ? MANA_INTERVAL / 2 : MANA_INTERVAL;
     this.timeScale = mode === 'blitz' ? 1.5 : 1;
     this.now = 0;
@@ -76,7 +83,9 @@ export class Battle {
     this.units = [];
     this.bullets = [];
     this.zones = [];
-    this.towers = [new Tower(this, 'white'), new Tower(this, 'black')];
+    this.towers = this.sides.map((side) => new Tower(this, side));
+    this.eliminated = new Set();
+    this.winnerTeam = null;
     this.events = [];
     this.playLog = [];
     this.playSequence = 0;
@@ -89,6 +98,81 @@ export class Battle {
       this.duck = this.addUnit(BX + BW / 2, BY + BH / 2 + CELL * 0.2, 'neutral', 'duck');
       this.duckCd = 7500;
     }
+  }
+  home(side) {
+    if (this.format === 'ffa4' || this.format === 'teams4') {
+      const right = side === 'ne' || side === 'se';
+      const bottom = side === 'se' || side === 'sw';
+      return {
+        x: BX + (right ? COLS - 1.1 : 1.1) * CELL,
+        y: BY + (bottom ? ROWS - 1.1 : 1.1) * CELL,
+      };
+    }
+    return { x: BX + BW / 2, y: BY + (side === 'white' ? ROWS - 0.9 : 0.9) * CELL };
+  }
+  teamOf(side) {
+    if (this.format === 'teams4') return FOUR_PLAYER_TEAMS[side];
+    if (this.format === 'ffa4') return side;
+    return side;
+  }
+  isAlly(a, b) {
+    if (a === 'neutral' || b === 'neutral') return a === b;
+    return this.teamOf(a) === this.teamOf(b);
+  }
+  isEnemy(a, b) {
+    return a !== 'neutral' && b !== 'neutral' && !this.isAlly(a, b);
+  }
+  eliminate(side) {
+    if (!this.sides.includes(side) || this.eliminated.has(side)) return;
+    this.eliminated.add(side);
+    for (const unit of [...this.units]) {
+      if (unit.side !== side) continue;
+      unit.dead = true;
+      this.units.splice(this.units.indexOf(unit), 1);
+      unit.effect('die', { side, type: unit.type, fallDir: unit.look || 1 });
+    }
+    for (const tower of this.towers.filter((item) => item.side === side)) {
+      tower.dead = true;
+      this.towers.splice(this.towers.indexOf(tower), 1);
+      this.emit('towerDie', tower.x, tower.y, { id: tower.id, side });
+    }
+    const survivors = this.sides.filter((candidate) => !this.eliminated.has(candidate));
+    const teams = new Set(survivors.map((candidate) => this.teamOf(candidate)));
+    if (!survivors.length) {
+      this.winner = null;
+      this.draw = true;
+    } else if (this.format === 'ffa4' && survivors.length === 1) {
+      this.winner = survivors[0];
+      this.winnerTeam = survivors[0];
+    } else if (this.format === 'teams4' && teams.size === 1) {
+      this.winnerTeam = [...teams][0];
+      this.winner = survivors[0];
+    }
+  }
+  forward(side) {
+    const home = this.home(side);
+    let x = BX + BW / 2 - home.x;
+    let y = BY + BH / 2 - home.y;
+    const length = Math.hypot(x, y) || 1;
+    return { x: x / length, y: y / length };
+  }
+  enemySide(side, x = this.home(side).x, y = this.home(side).y) {
+    return this.sides
+      .filter((candidate) => this.isEnemy(candidate, side) && !this.eliminated.has(candidate))
+      .sort((a, b) => distance(x, y, this.home(a).x, this.home(a).y) - distance(x, y, this.home(b).x, this.home(b).y))[0] || null;
+  }
+  enemyTower(side, x = this.home(side).x, y = this.home(side).y) {
+    return this.towers
+      .filter((tower) => this.isEnemy(tower.side, side) && !tower.dead && !this.eliminated.has(tower.side))
+      .sort((a, b) => distance(x, y, a.x, a.y) - distance(x, y, b.x, b.y))[0] || null;
+  }
+  deploymentZone(side, c, r) {
+    if (this.format !== 'ffa4' && this.format !== 'teams4')
+      return side === 'white' ? r >= ROWS / 2 : r < ROWS / 2;
+    return (side === 'nw' && c < COLS / 2 && r < ROWS / 2) ||
+      (side === 'ne' && c >= COLS / 2 && r < ROWS / 2) ||
+      (side === 'se' && c >= COLS / 2 && r >= ROWS / 2) ||
+      (side === 'sw' && c < COLS / 2 && r >= ROWS / 2);
   }
   delay(ms, fn) {
     this.tasks.push({ at: this.now + ms, fn });
@@ -125,7 +209,7 @@ export class Battle {
       return 'hand';
     if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || c >= COLS || r < 0 || r >= ROWS) return 'bounds';
     const cfg = this.config(card, side);
-    if (!cfg.spell && !cfg.squad && (side === 'white' ? r < ROWS / 2 : r >= ROWS / 2)) return 'half';
+    if (!cfg.spell && !cfg.squad && !this.deploymentZone(side, c, r)) return 'half';
     if (p.mana < cfg.cost) return 'mana';
     if (this.blocked(c, r, card)) return 'busy';
     const tempo = p.score.play(this, side, card, c, r, p.mana, cfg);
@@ -180,11 +264,13 @@ export class Battle {
       deathDamage: round(u.deathDamage || 0),
     });
     if (u.cfg.obstacle || u.type === 'sapling') return;
-    const enemy = other(u.side),
+    const enemy = this.format === 'duel' ? other(u.side) : this.enemySide(u.side, u.x, u.y),
       src = u.lastSrc;
     if (u.type === 'king') {
       this.kingDeaths[u.side] = this.now;
-      if (this.kingDeaths[enemy] !== undefined && this.kingDeaths[enemy] === this.now) {
+      if (this.format === 'ffa4' || this.format === 'teams4') {
+        this.eliminate(u.side);
+      } else if (this.kingDeaths[enemy] !== undefined && this.kingDeaths[enemy] === this.now) {
         this.winner = null;
         this.draw = true;
       } else this.winner = enemy;
@@ -197,14 +283,18 @@ export class Battle {
     }
     if (this.winner || this.draw) return;
     this.players[u.side].score.lost++;
-    const score = this.players[enemy].score;
-    score.killed++;
-    if (src?.side === enemy) score.kill(this, enemy, u, src);
+    const creditedSide = src?.side && this.isEnemy(src.side, u.side) ? src.side : enemy;
+    this.players[creditedSide].score.killed++;
+    if (this.format === 'duel' && src?.side === enemy) this.players[enemy].score.kill(this, enemy, u, src);
   }
   visibleTo(side, u) {
-    if (this.mode !== 'fog' || u.side === side) return true;
-    if (side === 'white' ? u.y >= BY + BH / 2 : u.y < BY + BH / 2) return true;
-    const near = (s) => s.side === side && !s.dead && distance(s.x, s.y, u.x, u.y) <= CELL * 3.5;
+    if (this.mode !== 'fog' || this.isAlly(u.side, side)) return true;
+    const home = this.home(side);
+    const towardHomeX = home.x - (BX + BW / 2);
+    const towardHomeY = home.y - (BY + BH / 2);
+    const ownTerritory = (u.x - (BX + BW / 2)) * towardHomeX + (u.y - (BY + BH / 2)) * towardHomeY >= 0;
+    if (ownTerritory) return true;
+    const near = (s) => this.isAlly(s.side, side) && !s.dead && distance(s.x, s.y, u.x, u.y) <= CELL * 3.5;
     return this.towers.some(near) || this.units.some((s) => s.landed && !s.cfg.obstacle && near(s));
   }
   duckUpdate(dt) {
@@ -244,10 +334,10 @@ export class Battle {
           if (u.burnT <= 0) u.burnAcc = 0;
           u.burnT = 3000;
           u.burnDmg = z.burn;
-          u.burnSrc = u.side === z.side ? null : { x: z.x, y: z.y, type: 'fire', side: z.side };
+          u.burnSrc = this.isEnemy(u.side, z.side) ? { x: z.x, y: z.y, type: 'fire', side: z.side } : null;
         } else if (z.type === 'freeze') {
-          if (u.side !== z.side && z.caught.has(u)) u.freeze(350);
-        } else if (u.side === z.side && u.cfg.speed > 0) {
+          if (this.isEnemy(u.side, z.side) && z.caught.has(u)) u.freeze(350);
+        } else if (this.isAlly(u.side, z.side) && u.cfg.speed > 0) {
           if (u.jumpBuffT <= 0) u.buffHopT = between(500, 1400);
           u.jumpBuffT = Math.max(u.jumpBuffT, 3500);
         }
@@ -322,18 +412,20 @@ export class Battle {
 
     let hit = null, hitDistance = Infinity;
     for (const unit of this.units) {
-      if (unit.dead || !unit.landed || unit.id === b.ownerId || b.hitIds.has(unit.id)) continue;
+      if (unit.dead || !unit.landed || unit.id === b.ownerId || b.hitIds.has(unit.id) || this.isAlly(unit.side, b.side)) continue;
       const d = distance(b.x, b.y, unit.x, unit.y);
       if (d < CELL * 0.34 && d < hitDistance) { hit = unit; hitDistance = d; }
     }
-    const tower = this.towers.find((t) => t.side !== b.side && !b.hitIds.has(t.id));
+    const tower = this.towers
+      .filter((candidate) => this.isEnemy(candidate.side, b.side) && !candidate.dead && !b.hitIds.has(candidate.id))
+      .sort((a, c) => distance(b.x, b.y, a.x, a.y) - distance(b.x, b.y, c.x, c.y))[0];
     if (!hit && tower && distance(b.x, b.y, tower.x, tower.y) < TOWER.radius * 0.65) {
       hit = tower;
       hitDistance = distance(b.x, b.y, tower.x, tower.y);
     }
     if (hit) {
       b.hitIds.add(hit.id);
-      if (hit.side !== b.side) {
+      if (this.isEnemy(hit.side, b.side)) {
         if (hit instanceof Tower) hit.hurt(b.dmg);
         else hit.hurt(b.dmg, false, true, b.src);
       }
@@ -358,13 +450,14 @@ export class Battle {
   blast(b, x, y) {
     this.emit('blast', x, y, { r: b.aoe });
     for (const u of [...this.units]) {
-      if (u.side === b.side || !u.landed || u.stealth || u.cfg.obstacle) continue;
+      if (!this.isEnemy(u.side, b.side) || !u.landed || u.stealth || u.cfg.obstacle) continue;
       const d = distance(u.x, u.y, x, y);
       if (d <= b.aoe) u.hurt(Math.round(b.dmg * (d < CELL * 0.5 ? 1 : 0.7)), b.crit, true, b.src);
     }
-    const tower = this.towers.find((t) => t.side !== b.side);
-    if (tower && distance(tower.x, tower.y, x, y) <= b.aoe + TOWER.radius * 0.5)
+    for (const tower of this.towers) {
+      if (!this.isEnemy(tower.side, b.side) || distance(tower.x, tower.y, x, y) > b.aoe + TOWER.radius * 0.5) continue;
       tower.hurt(Math.round(b.dmg * 0.6));
+    }
   }
   updateBullets(dt) {
     for (let i = this.bullets.length - 1; i >= 0; i--) {
@@ -430,14 +523,19 @@ export class Battle {
   // Positions are canonical. Only the presentation layer flips the black perspective.
   frame(side) {
     const p = this.players[side];
+    const enemySide = this.format === 'duel' ? other(side) : this.enemySide(side, this.home(side).x, this.home(side).y);
     const visible = (u) => this.visibleTo(side, u);
     return {
+      format: this.format,
+      side,
+      team: this.teamOf(side),
+      eliminated: [...this.eliminated],
       time: Math.round(this.now),
       rev: p.rev,
       hand: p.hand.slice(),
       mana: p.mana,
       playEvents: this.playLog.map((play) => ({ ...play })),
-      enemyMana: this.players[other(side)].mana,
+      enemyMana: this.players[enemySide]?.mana ?? 0,
       progress: Math.round((p.progress / this.manaInterval) * 1000) / 1000,
       towers: this.towers.map((t) => ({ ...pos(t), hp: round(t.hp) })),
       units: this.units.filter(visible).map((u) => ({

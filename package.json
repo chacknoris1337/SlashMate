@@ -16,6 +16,7 @@
     "build:yandex": "npm run build && node scripts/build-yandex-zip.js"
   },
   "dependencies": {
+    "pg": "^8.23.1",
     "phaser": "3.90.0",
     "ws": "^8.23.2"
   },
