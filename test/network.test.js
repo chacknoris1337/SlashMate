@@ -206,6 +206,12 @@ test('two live matches: natural king defeat and real disconnect grace expiry', {
   assert.equal(lost.winner, won.winner);
   assert.deepEqual(lost.killer, won.killer);
   assert.deepEqual(won.state.units, lost.state.units);
+  const completedSockets = [once(game.white.socket, 'close'), once(game.black.socket, 'close')];
+  game.white.send({ type: 'ack', id: game.id });
+  game.black.send({ type: 'ack', id: game.id });
+  await Promise.all(completedSockets);
+  const nextGame = await pair(url, join(), join());
+  assert.notEqual(nextGame.id, game.id, 'a completed king-defeat match does not block the next queue pair');
   const timeout = await away.white.read('result', () => true, 30000);
   assert.ok(Date.now() - since >= 24000);
   assert.equal(timeout.reason, 'disconnect');
