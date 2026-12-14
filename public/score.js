@@ -35,6 +35,7 @@ export class Score {
     this.recentPlays.push({ t: battle.now, type });
     if (this.recentPlays.length > 12) this.recentPlays.shift();
     battle.emit('rating', cellX(c), cellY(r), { grade, why, side });
+    return GRADES[grade].pts;
   }
   summary() {
     const { ratings, points, killed, lost } = this;

@@ -1,5 +1,7 @@
 export const PASS_MAX_LEVEL = 60;
 export const PASS_XP_PER_LEVEL = 600;
+export const PASS_WIN_XP_MIN = 50;
+export const PASS_WIN_XP_MAX = 100;
 export const PASS_CRYSTAL_COST = 350;
 export const AD_CRYSTAL_REWARD = 25;
 export const AD_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -27,16 +29,19 @@ export const PASS_QUESTS = {
     { id: "daily-play-2", title: "Сыграйте 2 матча", event: "played", target: 2, xp: 100 },
     { id: "daily-win-1", title: "Победите в 1 матче", event: "won", target: 1, xp: 150 },
     { id: "daily-win-3", title: "Победите в 3 матчах", event: "won", target: 3, xp: 250 },
+    { id: "daily-crate-1", title: "Откройте 1 ящик", event: "crateOpened", target: 1, xp: 100 },
   ],
   weekly: [
     { id: "weekly-play-10", title: "Сыграйте 10 матчей", event: "played", target: 10, xp: 500 },
     { id: "weekly-win-5", title: "Победите в 5 матчах", event: "won", target: 5, xp: 750 },
     { id: "weekly-win-15", title: "Победите в 15 матчах", event: "won", target: 15, xp: 1250 },
+    { id: "weekly-boss-mittens", title: "Победите Миттенса", event: "bossDefeated", match: "mittens", target: 1, xp: 500 },
   ],
   season: [
     { id: "season-win-30", title: "Победите в 30 матчах", event: "won", target: 30, xp: 1500 },
     { id: "season-play-80", title: "Сыграйте 80 матчей", event: "played", target: 80, xp: 3000 },
     { id: "season-win-100", title: "Победите в 100 матчах", event: "won", target: 100, xp: 5000 },
+    { id: "season-craft-dragonbishop", title: "Скрафтите Драконбишопа", event: "crafted", match: "dragonbishop", target: 1, xp: 750 },
   ],
 };
 
@@ -71,6 +76,10 @@ export function normalizePassQuests(value, now = Date.now()) {
     weeklyClaimed: sameWeek ? safeClaims(state.weeklyClaimed) : [],
     seasonClaimed: safeClaims(state.seasonClaimed),
   };
+}
+
+export function rollPassWinXp(random = Math.random) {
+  return PASS_WIN_XP_MIN + Math.floor(random() * (PASS_WIN_XP_MAX - PASS_WIN_XP_MIN + 1));
 }
 
 export function passLevel(xp) {
@@ -117,22 +126,35 @@ export function passQuestStatus(value, category, questId, now = Date.now()) {
   };
 }
 
-export function recordPassMatch(value, won, now = Date.now()) {
+export function recordPassEvent(value, event, match = null, now = Date.now()) {
   const state = normalizePassQuests(value, now);
   const updated = { ...state };
   for (const [category, quests] of Object.entries(PASS_QUESTS)) {
     const progressKey = `${category}Progress`;
     updated[progressKey] = { ...state[progressKey] };
     for (const quest of quests) {
-      if (quest.event === "played" || (quest.event === "won" && won)) {
-        updated[progressKey][quest.id] = Math.min(
-          quest.target,
-          (updated[progressKey][quest.id] || 0) + 1,
-        );
-      }
+      if (quest.event !== event || (quest.match && quest.match !== match)) continue;
+      updated[progressKey][quest.id] = Math.min(
+        quest.target,
+        (updated[progressKey][quest.id] || 0) + 1,
+      );
     }
   }
   return updated;
+}
+
+export function recordPassMatch(value, won, now = Date.now()) {
+  let state = recordPassEvent(value, "played", null, now);
+  if (won) state = recordPassEvent(state, "won", null, now);
+  return state;
+}
+
+export function pieceSellValue(rarity) {
+  return 1 + Math.max(0, Math.floor(Number(rarity) || 0));
+}
+
+export function canSellPiece(type, owned, deck, minDeckSize, starters) {
+  return !!owned?.has(type) && !starters?.includes(type) && (!deck?.includes(type) || deck.length > minDeckSize);
 }
 
 export function claimPassQuest(value, category, questId, now = Date.now()) {

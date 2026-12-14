@@ -6,6 +6,7 @@ import { networkInterfaces } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { WebSocketServer, WebSocket } from 'ws';
 import { Arena } from './arena.js';
+import { ClanError, ClanStore } from './clans.js';
 import { STEP } from './match.js';
 
 const ROOT = resolve(fileURLToPath(new URL('../dist/', import.meta.url)));
@@ -14,17 +15,94 @@ const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.jpg': 'image/jpeg',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
 };
 
-async function serveAsset(request, response) {
+function jsonResponse(response, status, data) {
+  response.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'access-control-allow-origin': '*',
+    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-headers': 'content-type',
+    'x-content-type-options': 'nosniff',
+  });
+  response.end(JSON.stringify(data));
+}
+
+async function readJson(request, limit = 4096) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of request) {
+    size += chunk.length;
+    if (size > limit) throw new ClanError('too-large', 'Request body is too large.');
+    chunks.push(chunk);
+  }
+  try {
+    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Object expected');
+    return value;
+  } catch {
+    throw new ClanError('invalid-json', 'Expected a JSON object.');
+  }
+}
+
+async function serveClanApi(request, response, clans) {
+  if (request.method === 'OPTIONS') {
+    response.writeHead(204, {
+      'access-control-allow-origin': '*',
+      'access-control-allow-methods': 'GET, POST, OPTIONS',
+      'access-control-allow-headers': 'content-type',
+      'access-control-max-age': '600',
+    }).end();
+    return;
+  }
+  const { pathname, searchParams } = new URL(request.url, 'http://localhost');
+  try {
+    if (pathname === '/api/clans' && request.method === 'GET') {
+      jsonResponse(response, 200, { ok: true, ...clans.overview(searchParams.get('playerId')) });
+      return;
+    }
+    if (request.method !== 'POST') {
+      jsonResponse(response, 405, { ok: false, code: 'method', error: 'Method not allowed.' });
+      return;
+    }
+    const data = await readJson(request);
+    let result;
+    if (pathname === '/api/clans/create') result = clans.create(data);
+    else if (pathname === '/api/clans/join') result = clans.join(data);
+    else if (pathname === '/api/clans/leave') result = clans.leave(data.playerId);
+    else if (pathname === '/api/clans/name') result = clans.renameMember(data);
+    else {
+      jsonResponse(response, 404, { ok: false, code: 'route', error: 'Unknown clan endpoint.' });
+      return;
+    }
+    jsonResponse(response, 200, { ok: true, ...result });
+  } catch (error) {
+    const status = error instanceof ClanError
+      ? error.code === 'not-found' ? 404
+        : ['already-in-clan', 'name-taken', 'full', 'not-in-clan'].includes(error.code) ? 409
+          : error.code === 'unavailable' ? 503 : 400
+      : 500;
+    if (status === 500) console.error('Clan API request failed', error);
+    jsonResponse(response, status, {
+      ok: false,
+      code: error instanceof ClanError ? error.code : 'internal',
+      error: status === 500 ? 'Internal server error.' : error.message,
+    });
+  }
+}
+
+async function serveAsset(request, response, clans) {
+  const url = new URL(request.url, 'http://localhost');
+  if (url.pathname.startsWith('/api/clans')) return serveClanApi(request, response, clans);
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     response.writeHead(405, { allow: 'GET, HEAD' }).end();
     return;
   }
-  const url = new URL(request.url, 'http://localhost');
   if (url.pathname === '/ws') {
     response.writeHead(426, { upgrade: 'websocket' }).end('WebSocket upgrade required');
     return;
@@ -87,10 +165,11 @@ function adaptSocket(socket) {
   };
 }
 
-export function createGameServer() {
-  const arena = new Arena();
+export function createGameServer({ clanStore, clanFilePath } = {}) {
+  const clans = clanStore || (clanFilePath ? new ClanStore(clanFilePath) : new ClanStore());
+  const arena = new Arena({ clans });
   const server = createServer((request, response) => {
-    void serveAsset(request, response).catch((error) => {
+    void serveAsset(request, response, clans).catch((error) => {
       console.error('HTTP request failed', error);
       if (!response.headersSent) response.writeHead(500);
       response.end('Internal server error');

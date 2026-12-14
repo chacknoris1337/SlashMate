@@ -35,14 +35,31 @@ import { SoloEffects, CHALLENGERS } from './solo.js';
 import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
 import { Online, denied } from './online.js';
+import { GamePushOnline } from './gamepush-online.js';
 import { searchPanel, matchPanel } from './online-ui.js';
+import {
+  createClan,
+  getClanIdentity,
+  getClanOverview,
+  joinClan,
+  leaveClan,
+  renameClanMember,
+  recordClanBattle,
+  setClanPlayerName,
+} from './clans.js';
 import { magicText } from './typography.js';
+import { translateText } from './i18n.js';
+import { formatTempo, reconcileTempo, tempoFillHeight } from './tempo.js';
 import {
   authorizeYandexPlayer,
   buyYandexProduct,
   enableYandexCloudSave,
   flushYandexCloudSave,
   getYandexEloLeaderboard,
+  initYandexMultiplayerSessions,
+  commitYandexMultiplayerEvent,
+  pushYandexMultiplayerSession,
+  readYandexSessionTimeline,
   isYandexCloudSaveEnabled,
   ownsYandexProduct,
   setYandexGameplay,
@@ -59,13 +76,17 @@ import {
   PASS_XP_PER_LEVEL,
   PASS_CRYSTAL_COST,
   PASS_QUESTS,
+  canSellPiece,
   claimPassQuest,
   normalizePassQuests,
   passLevel,
   passQuestStatus,
   passRewardStatus,
+  pieceSellValue,
+  recordPassEvent,
   recordPassMatch,
   rollAstralReward,
+  rollPassWinXp,
 } from './economy.js';
 
 const softSeen = {};
@@ -123,17 +144,17 @@ const RECIPES = [
   { res: 'buffalo', a: 'knight', b: 'camel' },
   { res: 'amazon', a: 'queen', b: 'knight' },
   { res: 'dknight', a: 'knight', b: 'knight' },
-  { res: 'chancellor', a: 'bishop', b: 'queen' },
-  { res: 'archbishop', a: 'bishop', b: 'soldier' },
+  { res: 'chancellor', a: 'queen', b: 'knight' },
+  { res: 'archbishop', a: 'bishop', b: 'peasant' },
   { res: 'alfil', a: 'rook', b: 'camel' },
-  { res: 'grasshopper', a: 'knight', b: 'checker' },
-  { res: 'dragonbishop', a: 'bishop', b: 'fire' },
-  { res: 'dabbaba', a: 'archer', b: 'cannon' },
+  { res: 'grasshopper', a: 'jumper', b: 'jumppot' },
+  { res: 'dragonbishop', a: 'angel', b: 'fire' },
+  { res: 'dabbaba', a: 'archer', b: 'stonegen' },
   { res: 'alibaba', a: 'wizard', b: 'queen' },
   { res: 'ferz', a: 'queen', b: 'soldier' },
   { res: 'weasel', a: 'archer', b: 'wizard' },
   { res: 'berolina', a: 'pawn', b: 'checker' },
-  { res: 'torpedo', a: 'cannon', b: 'fire' },
+  { res: 'torpedo', a: 'rook', b: 'fire' },
 ];
 const craftCost = (res) => Math.round(2 + 1.2 * TYPES[res].cost);
 function findRecipe(a, b) {
@@ -307,10 +328,11 @@ function savePass() {
   } catch {}
 }
 function awardPassXp(amount) {
-  const before = passLevel(seasonPass.xp);
-  seasonPass.xp = Math.min(PASS_MAX_LEVEL * PASS_XP_PER_LEVEL, seasonPass.xp + amount);
+  const cap = PASS_MAX_LEVEL * PASS_XP_PER_LEVEL,
+    awarded = Math.max(0, Math.min(amount, cap - seasonPass.xp));
+  seasonPass.xp += awarded;
   savePass();
-  return passLevel(seasonPass.xp) - before;
+  return awarded;
 }
 function loadOwned() {
   try {
@@ -534,6 +556,28 @@ function buildAIDeck(noExtras) {
   }
   return deck;
 }
+function parseYandexOpponent(opponent) {
+  const payloads = readYandexSessionTimeline(opponent),
+    start = payloads.find((payload) => payload.kind === 'start' && payload.version === 1);
+  if (!start) return null;
+  const deck = [...new Set(Array.isArray(start.deck) ? start.deck.filter((type) => ALL.includes(type)) : [])];
+  if (deck.length < DECK_MIN || deck.length > DECK_MAX) return null;
+  const hand = Array.isArray(start.hand) && start.hand.length === 3 && start.hand.every((type) => deck.includes(type))
+    ? start.hand.slice()
+    : null;
+  if (!hand) return null;
+  const masters = [...new Set(Array.isArray(start.masters) ? start.masters.filter((type) => deck.includes(type) && MASTER[type]) : [])];
+  const actions = payloads
+    .filter((payload) => payload.kind === 'play' && payload.version === 1 && Number.isFinite(payload.at) &&
+      Number.isInteger(payload.c) && payload.c >= 0 && payload.c < COLS &&
+      Number.isInteger(payload.r) && payload.r >= 0 && payload.r < ROWS && deck.includes(payload.card) &&
+      Array.isArray(payload.handBefore) && payload.handBefore.length === 3 && payload.handBefore.includes(payload.card) &&
+      Array.isArray(payload.handAfter) && payload.handAfter.length === 3 && payload.handAfter.every((type) => deck.includes(type)) &&
+      Number.isFinite(payload.manaBefore) && Number.isFinite(payload.manaAfter) &&
+      Number.isInteger(payload.revBefore) && Number.isInteger(payload.revAfter))
+    .sort((a, b) => a.at - b.at);
+  return { deck, hand, masters, mode: MODES[start.mode] ? start.mode : 'standard', actions };
+}
 function fitIcon(img, box) {
   const w = img.frame.width,
     h = img.frame.height,
@@ -565,6 +609,15 @@ function addSettings(s, x, y) {
   b.box.setDepth(80);
   b.txt.setDepth(81);
   return b;
+}
+function refreshLocalizedText() {
+  const visit = (object) => {
+    if (!object) return;
+    if (object instanceof Phaser.GameObjects.Text && Object.hasOwn(object, '__localeSource'))
+      object.setText(object.__localeSource);
+    if (Array.isArray(object.list)) object.list.forEach(visit);
+  };
+  for (const scene of game.scene.scenes) visit(scene.children);
 }
 function openSettings(s) {
   if (s._settingsOpen) return;
@@ -609,6 +662,22 @@ function openSettings(s) {
     () => {
       SFX.setMuted(!SFX.isMuted());
       bs.txt.setText(SFX.isMuted() ? 'Выключен' : 'Включён');
+    },
+    { size: '20px' },
+  );
+  y += 64;
+  lab(y, 'Язык');
+  const language = btn(
+    W / 2 + 190,
+    y,
+    170,
+    44,
+    SETTINGS.language === 'en' ? 'English' : 'Русский',
+    () => {
+      SETTINGS.language = SETTINGS.language === 'en' ? 'ru' : 'en';
+      saveSettings();
+      refreshLocalizedText();
+      language.txt.setText(SETTINGS.language === 'en' ? 'English' : 'Русский');
     },
     { size: '20px' },
   );
@@ -737,6 +806,9 @@ let selectedChallenger = null;
 class Boot extends Phaser.Scene {
   constructor() {
     super('boot');
+  }
+  preload() {
+    this.load.image('newsBanner', '/news-banner.jpg');
   }
   create() {
     prepareArt(this, CHALLENGERS);
@@ -963,10 +1035,16 @@ class Lobby extends Phaser.Scene {
     this.thumb = null;
     this.tab = (d && d.tab) || 'play';
     this.focus = null;
+    this.invMessage = '';
     this.reveal = null;
     this.busyBox = false;
     this.popReveal = false;
     this.masterMsg = '';
+    this.yandexReady = false;
+    this.yandexMatch = null;
+    this.searchGeneration = 0;
+    this.clanOverview = null;
+    this.clanPanelGeneration = 0;
   }
 
   update(t, dt) {
@@ -976,7 +1054,15 @@ class Lobby extends Phaser.Scene {
     }
     if (!this.search || this._leaving) return;
     this.search.update();
-    if (this.net.info && this.net.status !== 'error') {
+    if (this.yandexReady) {
+      SFX.play('reveal');
+      const yandexMatch = this.yandexMatch;
+      this.search.root.destroy();
+      this.search = null;
+      this.net = null;
+      this.yandexReady = false;
+      goScene(this, 'game', { yandexMatch });
+    } else if (this.net?.info && this.net.status !== 'error') {
       SFX.play('reveal');
       goScene(this, 'game', { net: this.net });
     }
@@ -990,7 +1076,7 @@ class Lobby extends Phaser.Scene {
     addFs(this, W - 90, 74);
     addSettings(this, W - 90, canFullscreen() ? 122 : 74);
     this.input.on('pointerdown', (p) => {
-      const scrollable = this.tab === 'inv' || (this.tab === 'shop' && this.shopMode === 'book');
+      const scrollable = this.tab === 'inv' || this.tab === 'news' || (this.tab === 'shop' && this.shopMode === 'book');
       if (!scrollable || !this.view || p.worldY < this.view.y || p.worldY > this.view.y + this.view.h)
         return;
       this.drag = { y: p.worldY, s: this.scrollY };
@@ -1009,7 +1095,7 @@ class Lobby extends Phaser.Scene {
       });
     });
     this.input.on('wheel', (p, go, dx, dy) => {
-      const scrollable = this.tab === 'inv' || (this.tab === 'shop' && this.shopMode === 'book');
+      const scrollable = this.tab === 'inv' || this.tab === 'news' || (this.tab === 'shop' && this.shopMode === 'book');
       if (scrollable && this.view) this.setScroll(this.scrollY + dy * 0.6);
     });
     this.show(this.tab);
@@ -1017,22 +1103,53 @@ class Lobby extends Phaser.Scene {
     if (session.restore()) this.showSearch(session);
     else if (this.autoSearch) this.findGame();
   }
-  findGame() {
+  findGame(useYandexSessions = false, queueOptions = null) {
     if (this.net || this._leaving) return;
-    const session = new Online();
+    const isYandexBuild = Boolean(window.YaGames || window.ysdk);
+    const useGamePush = !useYandexSessions && isYandexBuild &&
+      (!window.SLASHMATE_WS_URL || Boolean(window.SLASHMATE_GAMEPUSH?.projectId));
+    const session = useGamePush ? new GamePushOnline() : new Online(),
+      generation = ++this.searchGeneration;
+    session.gamePushMultiplayer = useGamePush;
+    session.yandexSessions = useYandexSessions;
+    session.clanBattle = queueOptions?.queue === 'clan';
+    selectedChallenger = null;
+    this.net = session;
+    this.showSearch(session);
     if (cheatOn) {
       session.status = 'error';
       session.error = 'Отключите секретный режим для игры в сети.';
-    } else {
-      session.search(playerDeck, playerDeck.filter(isMaster), selectedMode);
-    }
-    this.showSearch(session);
+    } else if (useYandexSessions) {
+      session.status = 'connecting';
+      void initYandexMultiplayerSessions(elo).then((result) => {
+        if (this._leaving || this.net !== session || this.searchGeneration !== generation) return;
+        if (result.ok) {
+          const opponent = result.opponents.map((candidate) => ({ candidate, parsed: parseYandexOpponent(candidate) }))
+            .find((entry) => entry.parsed);
+          if (opponent) {
+            this.yandexMatch = { opponent: opponent.candidate };
+            this.yandexReady = true;
+            session.status = 'matched';
+          } else {
+            session.status = 'error';
+            session.error = result.opponents.length
+              ? 'Не удалось загрузить запись соперника. Попробуйте позже.'
+              : 'Пока нет сохранённых партий соперников. Попробуйте позже.';
+          }
+        } else {
+          session.status = 'error';
+          session.error = 'Асинхронный мультиплеер Yandex Games сейчас недоступен.';
+        }
+      });
+    } else session.search(playerDeck, playerDeck.filter(isMaster), selectedMode, queueOptions);
   }
   showSearch(session) {
-    selectedChallenger = null;
     this.net = session;
     this.search = searchPanel(this, session, selectedMode, () => {
       if (this._leaving) return;
+      this.searchGeneration++;
+      this.yandexReady = false;
+      this.yandexMatch = null;
       session.cancel();
       this.search.root.destroy();
       this.search = null;
@@ -1057,14 +1174,17 @@ class Lobby extends Phaser.Scene {
     this.add.rectangle(W / 2, H - 90, 8000, 4, 0x3b4250).setDepth(5);
     this.nav = {};
     const tabs = [
-      ['inv', 'Инвентарь', W / 8],
-      ['play', 'Играть', (W * 3) / 8],
-      ['pass', 'Пропуск', (W * 5) / 8],
-      ['shop', 'Мастерская', (W * 7) / 8],
+      ['inv', 'Инвентарь'],
+      ['play', 'Играть'],
+      ['clan', 'Кланы'],
+      ['pass', 'Пропуск'],
+      ['shop', 'Мастерская'],
+      ['news', 'Новости'],
     ];
-    tabs.forEach(([k, label, x]) => {
-      const bg = this.add
-        .rectangle(x, y, W / 4 - 8, 80, 0x1b2232)
+    tabs.forEach(([k, label], index) => {
+      const x = (W * (index + 0.5)) / tabs.length,
+        bg = this.add
+        .rectangle(x, y, W / tabs.length - 8, 80, 0x1b2232)
         .setStrokeStyle(3, 0x2c3550)
         .setInteractive({ useHandCursor: true })
         .setDepth(6);
@@ -1077,7 +1197,19 @@ class Lobby extends Phaser.Scene {
           .setAngle(40);
       else {
         icon = this.add.graphics();
-        if (k === 'pass') {
+        if (k === 'clan') {
+          const shield = [
+            { x: x - 20, y: y - 31 }, { x: x + 20, y: y - 31 },
+            { x: x + 17, y: y - 3 }, { x, y: y + 18 }, { x: x - 17, y: y - 3 },
+          ];
+          icon.fillStyle(0x496d9d, 1);
+          icon.lineStyle(3, 0xc9e0ff, 1);
+          icon.fillPoints(shield, true);
+          icon.strokePoints(shield, true);
+          icon.lineStyle(3, 0xffffff, 0.9);
+          icon.lineBetween(x - 10, y - 8, x - 2, y + 1);
+          icon.lineBetween(x - 2, y + 1, x + 12, y - 14);
+        } else if (k === 'pass') {
           icon.fillStyle(0x8c68dd, 1);
           icon.lineStyle(3, 0xe7d8ff, 1);
           icon.fillPoints(
@@ -1110,6 +1242,18 @@ class Lobby extends Phaser.Scene {
             ],
             true,
           );
+        } else if (k === 'news') {
+          icon.fillStyle(0xd2b06b, 1);
+          icon.lineStyle(3, 0xf1dfb5, 1);
+          icon.fillRoundedRect(x - 23, y - 33, 46, 38, 4);
+          icon.strokeRoundedRect(x - 23, y - 33, 46, 38, 4);
+          icon.fillStyle(0x48566b, 1);
+          icon.fillRect(x - 16, y - 26, 12, 11);
+          icon.lineStyle(3, 0x48566b, 1);
+          icon.lineBetween(x + 1, y - 25, x + 16, y - 25);
+          icon.lineBetween(x + 1, y - 18, x + 16, y - 18);
+          icon.lineBetween(x - 16, y - 8, x + 16, y - 8);
+          icon.lineBetween(x - 16, y - 1, x + 16, y - 1);
         } else drawCrate(icon, x, y - 14, 0.36);
       }
       icon.setDepth(7);
@@ -1127,6 +1271,7 @@ class Lobby extends Phaser.Scene {
     });
   }
   show(tab) {
+    if (tab === 'news' && this.tab !== 'news') this.scrollY = 0;
     this.tab = tab;
     if (tab !== 'inv') this.view = null;
     const changed = this._lastTab !== tab;
@@ -1146,8 +1291,10 @@ class Lobby extends Phaser.Scene {
       n.icon.setAlpha(on ? 1 : 0.6);
     });
     if (tab === 'play') this.buildPlay();
+    else if (tab === 'clan') this.buildClans();
     else if (tab === 'shop') this.buildShop();
     else if (tab === 'pass') this.buildPass();
+    else if (tab === 'news') this.buildNews();
     else this.buildInv();
     if (changed) {
       this.content.setAlpha(0);
@@ -1249,6 +1396,179 @@ class Lobby extends Phaser.Scene {
         SFX.play('select');
         this.openPieceInfo(type);
       });
+  }
+  buildClans() {
+    this.clanPanelGeneration++;
+    const add = (object) => {
+      this.content.add(object);
+      return object;
+    };
+    add(this.add.rectangle(W / 2, 350, 1160, 470, 0x182131, 0.96).setStrokeStyle(3, 0x59637a));
+    add(this.add.text(W / 2, 70, 'КЛАНЫ', {
+      fontFamily: 'Georgia, serif', fontSize: '38px', color: '#ffd166',
+      stroke: '#000', strokeThickness: 5,
+    }).setOrigin(0.5));
+    add(this.add.text(W / 2, 108, 'Соберите команду и сражайтесь за клановые очки в живых матчах 1×1.', {
+      fontSize: '19px', color: '#d3d9e4', align: 'center',
+    }).setOrigin(0.5));
+    this.clanOverviewText = add(this.add.text(90, 150, '', {
+      fontSize: '20px', color: '#f0e5d0', lineSpacing: 7, wordWrap: { width: 1100 },
+    }).setOrigin(0, 0));
+    this.clanRankingText = add(this.add.text(90, 245, '', {
+      fontSize: '19px', color: '#cbd4df', lineSpacing: 8, wordWrap: { width: 1100 },
+    }).setOrigin(0, 0));
+    this.clanStatusText = add(this.add.text(W / 2, 490, '', {
+      fontSize: '18px', color: '#ffb4b4', align: 'center', wordWrap: { width: 1050 },
+    }).setOrigin(0.5));
+    const action = (x, label, callback, fill = 0x2e4162) => makeButton(
+      this, x, 548, 168, 48, label, callback,
+      { parent: this.content, size: '19px', fill, hover: fill + 0x080808, stroke: 0x8fd3ff },
+    );
+    action(125, 'Имя', () => this.renameClanPlayer());
+    action(367, 'Создать', () => this.createClanFromPrompt(), 0x42613b);
+    action(609, 'Вступить', () => this.joinClanFromPrompt(), 0x42613b);
+    action(851, 'Обновить', () => this.refreshClanPanel());
+    action(1093, 'Покинуть', () => this.leaveCurrentClan(), 0x643840);
+    makeButton(this, W / 2, 605, 420, 50, 'Клановая битва', () => {
+      if (!this.clanOverview?.clan) {
+        this.clanStatusText?.setText('Сначала создайте клан или вступите в него.');
+        return;
+      }
+      const identity = this.clanOverview.identity || getClanIdentity();
+      this.findGame(false, {
+        queue: 'clan', playerId: identity.playerId,
+        clanId: this.clanOverview.clan.id, clanName: this.clanOverview.clan.name,
+      });
+    }, {
+      parent: this.content, size: '24px', fill: 0x8a4a26, hover: 0x9d5c32, stroke: 0xffd166,
+    });
+    this.refreshClanPanel();
+  }
+  async refreshClanPanel() {
+    const generation = this.clanPanelGeneration;
+    if (this.clanStatusText?.scene) this.clanStatusText.setText('Загружаем кланы…').setColor('#a1d7ff');
+    try {
+      const overview = await getClanOverview();
+      if (generation !== this.clanPanelGeneration || this.tab !== 'clan' || !this.clanOverviewText?.scene) return;
+      this.clanOverview = overview;
+      const clan = overview.clan;
+      const memberNames = clan?.members?.slice(0, 5).map((member) =>
+        `${member.name}${member.role === 'leader' ? ' ★' : ''}`,
+      ).join(', ') || '';
+      const moreMembers = clan && clan.membersCount > 5 ? ` … +${clan.membersCount - 5}` : '';
+      this.clanOverviewText.setText(clan
+        ? `Игрок: ${overview.identity.playerName}\nВаш клан: ${clan.name}  ·  ${clan.points} очков  ·  ${clan.membersCount}/20\nКод приглашения: ${clan.inviteCode}\nУчастники: ${memberNames}${moreMembers}`
+        : `Игрок: ${overview.identity.playerName}\nВы пока не состоите в клане. Создайте клан или вступите по коду.`);
+      this.clanRankingText.setText([
+        'РЕЙТИНГ КЛАНОВ',
+        ...(overview.ranking.length
+          ? overview.ranking.slice(0, 8).map((entry, index) => `${index + 1}.  ${entry.name}  ·  ${entry.points} очков  ·  ${entry.membersCount}/20  ·  ${entry.wins} побед`)
+          : ['Пока нет кланов. Создайте первый!']),
+      ].join('\n'));
+      this.clanStatusText.setText('Клановые бои: победа +3 очка, поражение +1. Подбор — против другого клана.').setColor('#a8d7b8');
+    } catch (error) {
+      if (generation !== this.clanPanelGeneration || this.tab !== 'clan' || !this.clanStatusText?.scene) return;
+      this.clanStatusText.setText(error.message || 'Не удалось подключиться к клановому серверу.').setColor('#ffb4b4');
+    }
+  }
+  async runClanAction(action) {
+    if (this.clanStatusText?.scene) this.clanStatusText.setText('Сохраняем…').setColor('#a1d7ff');
+    try {
+      await action();
+      await this.refreshClanPanel();
+    } catch (error) {
+      this.clanStatusText?.setText(error.message || 'Не удалось выполнить действие.').setColor('#ffb4b4');
+    }
+  }
+  askClanText(label, initialValue = '', maxLength = 24) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div');
+      overlay.setAttribute('role', 'presentation');
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;background:#050811cc;font-family:system-ui,sans-serif;';
+      const form = document.createElement('form');
+      form.setAttribute('role', 'dialog');
+      form.setAttribute('aria-modal', 'true');
+      form.style.cssText = 'width:min(480px,100%);box-sizing:border-box;padding:24px;background:#1b2336;border:2px solid #8fd3ff;border-radius:14px;box-shadow:0 18px 70px #000a;color:#f4f7fb;display:grid;gap:16px;';
+      const title = document.createElement('label');
+      title.textContent = translateText(label, SETTINGS.language);
+      title.style.cssText = 'font-size:20px;font-weight:700;';
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.value = translateText(initialValue, SETTINGS.language);
+      input.maxLength = maxLength;
+      input.autocomplete = 'off';
+      input.style.cssText = 'box-sizing:border-box;width:100%;min-height:50px;padding:10px 12px;border:1px solid #7588a8;border-radius:8px;background:#101722;color:#fff;font:20px system-ui,sans-serif;';
+      title.append(input);
+      const actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;justify-content:flex-end;gap:12px;';
+      const makeAction = (text, color) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = translateText(text, SETTINGS.language);
+        button.style.cssText = `min-width:112px;min-height:46px;padding:8px 14px;border:1px solid #8fd3ff;border-radius:8px;background:${color};color:white;font:600 17px system-ui,sans-serif;cursor:pointer;`;
+        actions.append(button);
+        return button;
+      };
+      const cancel = makeAction('Отмена', '#39455e');
+      const submit = makeAction('Готово', '#39704c');
+      submit.type = 'submit';
+      form.append(title, actions);
+      overlay.append(form);
+      document.body.append(overlay);
+      const finish = (value) => {
+        overlay.remove();
+        if (this._clanDialog === overlay) this._clanDialog = null;
+        this.events.off('shutdown', onShutdown);
+        resolve(value);
+      };
+      const onShutdown = () => finish(null);
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        finish(input.value.trim());
+      });
+      cancel.addEventListener('click', () => finish(null));
+      overlay.addEventListener('click', (event) => {
+        if (event.target === overlay) finish(null);
+      });
+      form.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') finish(null);
+      });
+      this._clanDialog = overlay;
+      this.events.once('shutdown', onShutdown);
+      requestAnimationFrame(() => input.focus());
+    });
+  }
+  async createClanFromPrompt() {
+    getClanIdentity();
+    const name = await this.askClanText('Название клана (3–24 символа):', '', 24);
+    if (name === null) return;
+    await this.runClanAction(() => createClan(name));
+  }
+  async joinClanFromPrompt() {
+    getClanIdentity();
+    const code = await this.askClanText('Введите код приглашения клана:', '', 12);
+    if (code === null) return;
+    await this.runClanAction(() => joinClan(code));
+  }
+  async renameClanPlayer() {
+    const identity = this.clanOverview?.identity || getClanIdentity();
+    const name = await this.askClanText('Имя игрока:', identity.playerName, 20);
+    if (name === null) return;
+    try {
+      const updated = setClanPlayerName(name);
+      if (window.SLASHMATE_GAMEPUSH?.projectId || this.clanOverview?.clan)
+        await this.runClanAction(() => renameClanMember(updated.playerName));
+      else this.clanStatusText?.setText('Имя сохранено на этом устройстве.').setColor('#a8d7b8');
+    } catch (error) {
+      if (this.clanStatusText?.scene) this.clanStatusText.setText(error.message).setColor('#ffb4b4');
+    }
+  }
+  leaveCurrentClan() {
+    if (!this.clanOverview?.clan) {
+      this.clanStatusText?.setText('Вы не состоите в клане.').setColor('#ffb4b4');
+      return;
+    }
+    void this.runClanAction(() => leaveClan());
   }
   buildPlay() {
     const c = this.content,
@@ -1424,24 +1744,53 @@ class Lobby extends Phaser.Scene {
       size: '26px',
       parent: c,
     });
-    const find = makeButton(this, W / 2, 621, 410, 74, 'Найти игру', () => this.findGame(), {
-      fill: 0xf2b01e,
-      hover: 0xffc84a,
-      stroke: 0xffdc82,
-      size: '38px',
-      color: '#271909',
-      parent: c,
-    });
-    find.txt.x += 24;
-    find.txt.setFontStyle('bold');
-    const g = add(this.add.graphics());
-    g.lineStyle(2.8, 0x382511, 1);
-    const gx = find.txt.x - find.txt.width / 2 - 34;
-    g.strokeCircle(gx, 621, 18);
-    g.strokeEllipse(gx, 621, 17, 36);
-    g.lineBetween(gx - 18, 621, gx + 18, 621);
-    g.lineBetween(gx - 15, 612, gx + 15, 612);
-    g.lineBetween(gx - 15, 630, gx + 15, 630);
+    if (window.YaGames || window.ysdk) {
+      if (window.SLASHMATE_GAMEPUSH?.projectId || !window.SLASHMATE_WS_URL) {
+        makeButton(this, W / 2, 621, 410, 74, 'Живой PvP · GamePush', () => this.findGame(false), {
+          fill: 0xf2b01e,
+          hover: 0xffc84a,
+          stroke: 0xffdc82,
+          size: '29px',
+          color: '#271909',
+          parent: c,
+        });
+      } else {
+        makeButton(this, W / 2 - 104, 621, 198, 74, 'Живой PvP', () => this.findGame(false), {
+          fill: 0x315279,
+          hover: 0x416b9b,
+          stroke: 0x8fd3ff,
+          size: '25px',
+          parent: c,
+        });
+        makeButton(this, W / 2 + 104, 621, 198, 74, 'Yandex PvP', () => this.findGame(true), {
+          fill: 0xf2b01e,
+          hover: 0xffc84a,
+          stroke: 0xffdc82,
+          size: '24px',
+          color: '#271909',
+          parent: c,
+        });
+      }
+    } else {
+      const find = makeButton(this, W / 2, 621, 410, 74, 'Найти игру', () => this.findGame(false), {
+        fill: 0xf2b01e,
+        hover: 0xffc84a,
+        stroke: 0xffdc82,
+        size: '38px',
+        color: '#271909',
+        parent: c,
+      });
+      find.txt.x += 24;
+      find.txt.setFontStyle('bold');
+      const g = add(this.add.graphics());
+      g.lineStyle(2.8, 0x382511, 1);
+      const gx = find.txt.x - find.txt.width / 2 - 34;
+      g.strokeCircle(gx, 621, 18);
+      g.strokeEllipse(gx, 621, 17, 36);
+      g.lineBetween(gx - 18, 621, gx + 18, 621);
+      g.lineBetween(gx - 15, 612, gx + 15, 612);
+      g.lineBetween(gx - 15, 630, gx + 15, 630);
+    }
     yandexLoadingReady();
   }
   closeModal() {
@@ -1992,42 +2341,68 @@ class Lobby extends Phaser.Scene {
         stroke = 0x7be39a;
       }
     }
-    const hasM = masterOwned(type);
-    const eb = makeButton(
-      this,
-      hasM ? rx + 100 : rx + 150,
-      cy0 + 312,
-      hasM ? 200 : 300,
-      56,
-      label,
-      () => {
-        if (!can) return;
-        if (inDeck) playerDeck = playerDeck.filter((x) => x !== type);
-        else playerDeck = ALL.filter((x) => playerDeck.includes(x) || x === type);
-        saveDeck(playerDeck);
-        this.closeModal();
-        this.show('inv');
-        this.openPieceInfo(type);
-      },
-      {
-        fill,
-        stroke,
-        hover: can ? (inDeck ? 0x964050 : 0x3c8458) : fill,
-        size: hasM ? '20px' : '24px',
-        color: can ? '#ffffff' : '#8b93a5',
-      },
-    );
+    const hasM = masterOwned(type),
+      buttonY = cy0 + 312,
+      eb = makeButton(
+        this,
+        rx + 65,
+        buttonY,
+        150,
+        56,
+        label,
+        () => {
+          if (!can) return;
+          if (inDeck) playerDeck = playerDeck.filter((x) => x !== type);
+          else playerDeck = ALL.filter((x) => playerDeck.includes(x) || x === type);
+          saveDeck(playerDeck);
+          this.closeModal();
+          this.show('inv');
+          this.openPieceInfo(type);
+        },
+        {
+          fill,
+          stroke,
+          hover: can ? (inDeck ? 0x964050 : 0x3c8458) : fill,
+          size: '15px',
+          color: can ? '#ffffff' : '#8b93a5',
+        },
+      );
     reg(eb.box, 103);
     reg(eb.txt, 104);
+    const sellable = canSellPiece(type, owned, playerDeck, DECK_MIN, START),
+      sellValue = pieceSellValue(c.rarity),
+      sellLabel = !have ? 'Недоступна' : START.includes(type) ? 'Стартовая' : sellable ? `Продать · ${sellValue} жет.` : 'Нужна карта',
+      sb = makeButton(
+        this,
+        rx + 235,
+        buttonY,
+        150,
+        56,
+        sellLabel,
+        () => {
+          if (!sellable) return;
+          this.closeModal();
+          this.sellPiece(type);
+        },
+        {
+          fill: sellable ? 0x7a2f3a : 0x2a2f3d,
+          stroke: sellable ? 0xff8a8a : 0x4a5265,
+          hover: sellable ? 0x964050 : 0x2a2f3d,
+          size: '15px',
+          color: sellable ? '#ffffff' : '#8b93a5',
+        },
+      );
+    reg(sb.box, 103);
+    reg(sb.txt, 104);
     if (hasM) {
       const on = isMaster(type);
       const vb = makeButton(
         this,
-        rx + 322,
-        cy0 + 312,
-        230,
+        rx + 405,
+        buttonY,
+        150,
         56,
-        on ? 'Версия: мастерская' : 'Версия: обычная',
+        on ? 'Мастерская' : 'Обычная версия',
         () => {
           if (on) mastery.use.delete(type);
           else mastery.use.add(type);
@@ -2040,7 +2415,7 @@ class Lobby extends Phaser.Scene {
           fill: on ? 0x5a2a86 : 0x2a3144,
           stroke: on ? 0xe0a8ff : 0x8fd3ff,
           hover: on ? 0x6f35a3 : 0x3c4a6b,
-          size: '19px',
+          size: '14px',
         },
       );
       reg(vb.box, 103);
@@ -2048,13 +2423,13 @@ class Lobby extends Phaser.Scene {
     }
     const cb = makeButton(
       this,
-      hasM ? rx + 520 : rx + 470,
-      cy0 + 312,
-      hasM ? 180 : 220,
+      rx + (hasM ? 565 : 405),
+      buttonY,
+      150,
       56,
       'Закрыть',
       () => this.closeModal(),
-      { size: '24px' },
+      { size: '17px' },
     );
     reg(cb.box, 103);
     reg(cb.txt, 104);
@@ -2503,7 +2878,7 @@ class Lobby extends Phaser.Scene {
       fontFamily: 'Georgia, serif', fontSize: '29px', fontStyle: 'bold',
       color: '#e7dfca', stroke: '#171b22', strokeThickness: 6,
     }));
-    add(this.add.text(80, 72, `60 уровней · ${PASS_XP_PER_LEVEL} опыта за уровень · опыт даётся только за квесты`, {
+    add(this.add.text(80, 72, `60 уровней · ${PASS_XP_PER_LEVEL} опыта за уровень · опыт дают победы и квесты`, {
       fontFamily: 'Georgia, serif', fontSize: '17px', color: '#c7ced9',
       stroke: '#171b22', strokeThickness: 4,
     }));
@@ -2530,24 +2905,24 @@ class Lobby extends Phaser.Scene {
         stroke: '#171b22', strokeThickness: 3,
       }).setOrigin(0.5));
       quests.forEach((quest, index) => {
-        const y = 224 + index * 128,
+        const y = 216 + index * 94,
           status = passQuestStatus(seasonPass.quests, category, quest.id),
-          panel = this.add.rectangle(x, y + 48, 326, 112, 0x252c38).setStrokeStyle(3, status.complete && !status.claimed ? 0xd1ad63 : 0x4a5261);
+          panel = this.add.rectangle(x, y + 40, 326, 86, 0x252c38).setStrokeStyle(3, status.complete && !status.claimed ? 0xd1ad63 : 0x4a5261);
         add(panel);
-        add(this.add.text(x, y + 18, quest.title, {
-          fontFamily: 'Georgia, serif', fontSize: '17px', fontStyle: 'bold',
+        add(this.add.text(x, y + 10, quest.title, {
+          fontFamily: 'Georgia, serif', fontSize: '14px', fontStyle: 'bold',
           color: '#f1eadb', stroke: '#171b22', strokeThickness: 4,
           wordWrap: { width: 292 }, align: 'center',
         }).setOrigin(0.5));
-        add(this.add.text(x, y + 46, `${status.progress} / ${quest.target}   ·   +${quest.xp} XP`, {
-          fontFamily: 'Georgia, serif', fontSize: '14px', color: '#d7c9a8',
+        add(this.add.text(x, y + 31, `${status.progress} / ${quest.target}   ·   +${quest.xp} XP`, {
+          fontFamily: 'Georgia, serif', fontSize: '12px', color: '#d7c9a8',
           stroke: '#171b22', strokeThickness: 3,
         }).setOrigin(0.5));
         const barW = 270,
           ratio = Math.min(1, status.progress / quest.target);
-        add(this.add.rectangle(x, y + 64, barW, 7, 0x171b22));
-        if (ratio > 0) add(this.add.rectangle(x - barW / 2 + (barW * ratio) / 2, y + 64, barW * ratio, 4, status.complete ? 0x8cbf89 : 0x9c7846));
-        makeButton(this, x, y + 88, 144, 27,
+        add(this.add.rectangle(x, y + 46, barW, 5, 0x171b22));
+        if (ratio > 0) add(this.add.rectangle(x - barW / 2 + (barW * ratio) / 2, y + 46, barW * ratio, 3, status.complete ? 0x8cbf89 : 0x9c7846));
+        makeButton(this, x, y + 66, 144, 23,
           status.claimed ? 'ПОЛУЧЕНО' : status.complete ? 'ЗАБРАТЬ XP' : 'ВЫПОЛНЯЕТСЯ',
           () => this.claimPassQuest(category, quest.id),
           {
@@ -3216,6 +3591,8 @@ class Lobby extends Phaser.Scene {
     saveTokens();
     saveDeck(playerDeck);
     saveRecipes();
+    seasonPass.quests = recordPassEvent(seasonPass.quests, 'crafted', rec.res);
+    savePass();
     this.craftMsg =
       'Создано: ' +
       TYPES[rec.res].name +
@@ -3316,6 +3693,8 @@ class Lobby extends Phaser.Scene {
     this.busyBox = true;
     tokens -= BOX_COST;
     saveTokens();
+    seasonPass.quests = recordPassEvent(seasonPass.quests, 'crateOpened');
+    savePass();
     const t = weightedPick(ALL),
       isNew = !owned.has(t);
     owned.add(t);
@@ -3356,6 +3735,115 @@ class Lobby extends Phaser.Scene {
         }
       },
     });
+  }
+  buildNews() {
+    const c = this.content,
+      add = (object) => { c.add(object); return object; },
+      articles = [
+        {
+          tag: 'МАСТЕРСКАЯ',
+          title: 'Новые рецепты крафта',
+          text: 'Откройте рецепты Канцлера, Кузнечика, Даббабы, Торпеды, Драконбишопа и Архибишопа.',
+          image: 'white_chancellor',
+        },
+        {
+          tag: 'БОЕВОЙ ПРОПУСК',
+          title: 'Опыт за победы и новые квесты',
+          text: 'За победу начисляется 50–100 XP. В заданиях появились ящики, конкретные боссы и фигуры для крафта.',
+          image: 'white_jumper',
+        },
+        {
+          tag: 'КОЛЛЕКЦИЯ',
+          title: 'Продавайте ненужные фигуры',
+          text: 'Получайте жетоны за продажу: чем выше редкость, тем больше возврат. Стартовые фигуры останутся с вами.',
+          image: 'white_dabbaba',
+        },
+        {
+          tag: 'БОИ С БОССАМИ',
+          title: 'Проверьте себя против соперников',
+          text: 'Побеждайте боссов, чтобы выполнять особые задания пропуска и открывать новые награды.',
+          image: 'white_dragonbishop',
+        },
+      ];
+    add(magicText(this, W / 2, 30, 'НОВОСТИ ИГРЫ', { fontSize: '38px' }).setOrigin(0.5));
+    add(this.add.rectangle(W / 2, 186, W - 60, 250, 0x202a3a).setStrokeStyle(4, 0x8b7048));
+    add(this.add.image(282, 186, 'newsBanner').setDisplaySize(444, 250));
+    add(this.add.rectangle(282, 186, 448, 254, 0x000000, 0).setStrokeStyle(3, 0xc19850));
+    add(this.add.text(530, 98, 'СВЕЖИЕ СОБЫТИЯ', {
+      fontFamily: 'Georgia, serif', fontSize: '17px', fontStyle: 'bold', color: '#d9b873',
+      stroke: '#171b22', strokeThickness: 4,
+    }));
+    add(this.add.text(530, 143, 'В игре появились\nновые возможности', {
+      fontFamily: 'Georgia, serif', fontSize: '30px', fontStyle: 'bold', color: '#f4e8cf',
+      stroke: '#171b22', strokeThickness: 5, lineSpacing: 3,
+    }));
+    add(this.add.text(530, 226, 'Новые рецепты, задания и награды —\nсоберите свою коллекцию по-своему.', {
+      fontFamily: 'Georgia, serif', fontSize: '19px', color: '#c7ced9',
+      stroke: '#171b22', strokeThickness: 4, lineSpacing: 4,
+    }));
+    add(this.add.text(36, 326, 'ЛЕНТА ОБНОВЛЕНИЙ  ·  ПРОКРУТИТЕ, ЧТОБЫ ЧИТАТЬ', {
+      fontFamily: 'Georgia, serif', fontSize: '16px', fontStyle: 'bold', color: '#c9b48a',
+      stroke: '#171b22', strokeThickness: 4,
+    }));
+
+    const VX = 20,
+      VY = 350,
+      VW = W - 40,
+      VH = 210,
+      ROW_H = 112,
+      list = this.add.container(0, 0);
+    this.view = { x: VX, y: VY, w: VW, h: VH };
+    add(list);
+    if (this.maskG && this.maskG.scene) this.maskG.destroy();
+    const mg = this.make.graphics({ x: 0, y: 0, add: false });
+    mg.fillStyle(0xffffff);
+    mg.fillRect(VX, VY, VW, VH);
+    this.maskG = mg;
+    list.setMask(mg.createGeometryMask());
+    articles.forEach((article, index) => {
+      const y = VY + index * ROW_H + ROW_H / 2;
+      list.add(this.add.rectangle(W / 2, y, VW - 18, 100, 0x252c38).setStrokeStyle(2, 0x4a5261));
+      list.add(this.add.image(105, y, article.image).setDisplaySize(72, 72));
+      list.add(this.add.rectangle(105, y, 78, 78, 0x000000, 0).setStrokeStyle(2, 0x9a8055));
+      list.add(this.add.text(164, y - 31, article.tag, {
+        fontFamily: 'Georgia, serif', fontSize: '12px', fontStyle: 'bold', color: '#d9b873',
+        stroke: '#171b22', strokeThickness: 3,
+      }));
+      list.add(this.add.text(164, y - 12, article.title, {
+        fontFamily: 'Georgia, serif', fontSize: '18px', fontStyle: 'bold', color: '#f1eadb',
+        stroke: '#171b22', strokeThickness: 4,
+      }));
+      list.add(this.add.text(164, y + 13, article.text, {
+        fontFamily: 'Georgia, serif', fontSize: '14px', color: '#c7ced9',
+        stroke: '#171b22', strokeThickness: 3, wordWrap: { width: 1010 },
+      }));
+    });
+    this.maxScroll = Math.max(0, articles.length * ROW_H - VH);
+    this.scrollY = Phaser.Math.Clamp(this.scrollY || 0, 0, this.maxScroll);
+    list.y = -this.scrollY;
+    this.scrollC = list;
+    if (this.maxScroll > 0) {
+      add(this.add.rectangle(W - 12, VY + VH / 2, 6, VH, 0x2a3144));
+      this.thumb = add(this.add.rectangle(W - 12, VY, 6, 40, 0x8fd3ff).setOrigin(0.5, 0));
+      this.updateThumb();
+    } else this.thumb = null;
+  }
+  sellPiece(type) {
+    if (!canSellPiece(type, owned, playerDeck, DECK_MIN, START)) {
+      SFX.play('deny');
+      return;
+    }
+    const value = pieceSellValue(TYPES[type].rarity);
+    owned.delete(type);
+    playerDeck = playerDeck.filter((piece) => piece !== type);
+    tokens += value;
+    saveOwned();
+    saveDeck(playerDeck);
+    saveTokens();
+    this.focus = null;
+    this.invMessage = `Продано: ${TYPES[type].name} · +${value} жетон${value === 1 ? '' : value < 5 ? 'а' : 'ов'}`;
+    SFX.play('reveal');
+    this.show('inv');
   }
   buildInv() {
     const c = this.content,
@@ -3444,9 +3932,9 @@ class Lobby extends Phaser.Scene {
     if (!this.focus) {
       add(
         this.add
-          .text(px, py, 'Нажмите на карту, чтобы открыть её характеристики и экипировать', {
+          .text(px, py, this.invMessage || 'Нажмите на карту, чтобы посмотреть её характеристики и действия', {
             fontSize: '22px',
-            color: '#9aa4b5',
+            color: this.invMessage ? '#ffe08a' : '#9aa4b5',
           })
           .setOrigin(0.5),
       );
@@ -3558,6 +4046,10 @@ class Main extends SoloEffects {
   }
   init(data) {
     this.net = data?.net ?? null;
+    this.yandexMatch = data?.yandexMatch ?? null;
+    this.yandexOpponent = parseYandexOpponent(this.yandexMatch?.opponent);
+    this.yandexActionIndex = 0;
+    this.yandexSessionPushed = false;
     this.mySide = this.net?.info.side ?? 'white';
     this._leaving = false;
     this._settingsOpen = false;
@@ -3567,10 +4059,12 @@ class Main extends SoloEffects {
     this.panel = null;
     this.challenger =
       !this.net && selectedChallenger ? CHALLENGERS.find((c) => c.id === selectedChallenger) : null;
-    this.mode = this.net ? this.net.info.mode : this.challenger ? 'standard' : selectedMode;
+    this.mode = this.net ? this.net.info.mode : this.yandexOpponent?.mode ?? (this.challenger ? 'standard' : selectedMode);
     this.masters = this.net ? this.net.info.masters : playerDeck.filter(isMaster);
     this.selected = -1;
     this.lastFrame = null;
+    this.momentum = 0;
+    this.momentumSequence = null;
     this.countdown = 3000;
     this.lastCount = 4;
     this.introT = 0;
@@ -3587,19 +4081,28 @@ class Main extends SoloEffects {
         mode: this.mode,
         white: { deck: playerDeck, masters: this.masters, mana: Math.round(easy) },
         black: {
-          deck: this.challenger?.deck ?? buildAIDeck(easy > 0.5),
+          deck: this.yandexOpponent?.deck ?? this.challenger?.deck ?? buildAIDeck(easy > 0.5),
+          masters: this.yandexOpponent?.masters ?? [],
           energy: this.challenger?.energy ?? 1 - 0.2 * easy,
         },
       });
+      if (this.yandexOpponent) this.battle.players.black.hand = this.yandexOpponent.hand.slice();
     }
   }
   create() {
     fitCam(this);
     animBg(this, true, !!this.challenger);
     this.board();
-    this.worldView = new BattleView(this, this.mySide, !!this.net);
+    this.worldView = new BattleView(this, this.mySide, !!(this.net || this.yandexMatch));
     this.ui();
     this.setupCountdown();
+    if (this.yandexMatch && this.battle) {
+      const player = this.battle.players.white;
+      commitYandexMultiplayerEvent({
+        kind: 'start', version: 1, deck: playerDeck.slice(), masters: this.masters.slice(),
+        mode: this.mode, hand: player.hand.slice(),
+      });
+    }
     if (this.challenger) {
       this.setupChallenger();
       this.showIntro();
@@ -3632,16 +4135,43 @@ class Main extends SoloEffects {
       if (this.lastFrame.phase === 'playing' && !this.lastFrame.pause) this.net.play(action);
       return;
     }
-    const error = this.battle.play('white', action);
+    const actor = this.battle.players.white,
+      handBefore = actor.hand.slice(),
+      manaBefore = actor.mana,
+      revBefore = actor.rev,
+      error = this.battle.play('white', action);
     if (error) this.deny(error, px, py);
-    else if (this.challenger && Math.random() < 0.22) this.say('react');
+    else {
+      if (this.yandexMatch)
+        commitYandexMultiplayerEvent({
+          kind: 'play', version: 1, at: this.battle.now, card, c: action.c, r: action.r,
+          handBefore, handAfter: actor.hand.slice(), manaBefore, manaAfter: actor.mana,
+          revBefore, revAfter: actor.rev,
+        });
+      if (this.challenger && Math.random() < 0.22) this.say('react');
+    }
   }
   deny(code, x = W / 2, y = H - 180) {
     SFX.play('deny');
     this.note(denied[code] || 'Ход недоступен', x, y);
   }
+  updateMomentum(frame) {
+    const next = reconcileTempo(this.momentum, this.momentumSequence, frame.playEvents, this.mySide);
+    this.momentum = next.value;
+    this.momentumSequence = next.sequence;
+    this.momentumText?.setText(formatTempo(this.momentum));
+    this.momentumText?.setColor(this.momentum > 0 ? '#ffffff' : this.momentum < 0 ? '#111111' : '#d9e6ef');
+    if (this.momentumFill) {
+      const height = tempoFillHeight(this.momentum, this.momentumHalfHeight);
+      this.momentumFill.setSize(24, height);
+      this.momentumFill.setPosition(this.momentumX, this.momentumCenter + (this.momentum > 0 ? -height / 2 : height / 2));
+      this.momentumFill.setFillStyle(this.momentum > 0 ? 0xffffff : 0x111111);
+      this.momentumFill.setVisible(height > 0);
+    }
+  }
   showFrame(frame) {
     const prev = this.lastFrame;
+    this.updateMomentum(frame);
     this.lastFrame = frame;
     this.worldView.sync(frame);
     if (!prev || prev.mana !== frame.mana || prev.rev !== frame.rev) {
@@ -3693,7 +4223,7 @@ class Main extends SoloEffects {
         strokeThickness: 3,
       })
       .setOrigin(1, 0);
-    this.add.text(14, 64, 'ELO: ' + elo, {
+    this.add.text(14, this.challenger ? 210 : 64, 'ELO: ' + elo, {
       fontFamily: 'Georgia, serif',
       fontSize: '24px',
       color: '#8fd3ff',
@@ -3701,7 +4231,7 @@ class Main extends SoloEffects {
       strokeThickness: 4,
     });
 
-    if (this.net) {
+    if (this.net || this.yandexMatch) {
       makeButton(
         this,
         84,
@@ -3715,7 +4245,12 @@ class Main extends SoloEffects {
         { size: '20px', fill: 0x542d3c, stroke: 0xd67c84 },
       );
       this.add.circle(28, 116, 6, 0x7be39a);
-      this.add.text(40, 116, 'Онлайн · 1×1', { fontSize: '17px', color: '#9be7b7' }).setOrigin(0, 0.5);
+      this.add.text(
+        40,
+        116,
+        this.net ? (this.net.info.clanBattle ? 'Клан · 1×1' : 'Онлайн · 1×1') : 'Яндекс · асинхронно',
+        { fontSize: '17px', color: '#9be7b7' },
+      ).setOrigin(0, 0.5);
       this.add.text(20, 146, 'Вы играете\nза белых', { fontSize: '17px', color: '#dedcf0' });
     } else {
       makeButton(this, 84, 24, 140, 40, '☰ Меню', () => goScene(this, 'lobby'), {
@@ -3727,6 +4262,29 @@ class Main extends SoloEffects {
     addMute(this, W - 90, 66);
     addFs(this, W - 90, 112);
     addSettings(this, W - 90, canFullscreen() ? 158 : 112);
+  }
+  buildMomentumGauge() {
+    const x = BX + BW + 32,
+      top = BY,
+      height = BH,
+      center = top + height / 2;
+    this.momentumX = x;
+    this.momentumCenter = center;
+    this.momentumHalfHeight = height / 2;
+    this.add.text(x, top - 31, 'ТЕМП', {
+      fontFamily: 'Georgia, serif', fontSize: '15px', color: '#d9e6ef',
+      stroke: '#000', strokeThickness: 3,
+    }).setOrigin(0.5).setDepth(7);
+    this.momentumLabelBg = this.add.rectangle(x, top - 9, 58, 21, 0x8a8a8a, 0.95).setDepth(7);
+    this.momentumText = this.add.text(x, top - 9, '0', {
+      fontFamily: 'Georgia, serif', fontSize: '16px', color: '#d9e6ef',
+      fontStyle: 'bold',
+    }).setOrigin(0.5).setDepth(8);
+    this.add.rectangle(x, center, 32, height + 4, 0x151b27)
+      .setStrokeStyle(2, 0x858585, 0.95).setDepth(5);
+    this.add.rectangle(x, center, 24, height, 0x777777).setDepth(5);
+    this.add.rectangle(x, center, 26, 2, 0xc6c6c6).setDepth(6);
+    this.momentumFill = this.add.rectangle(x, center, 24, 0, 0xffffff).setDepth(6);
   }
   ui() {
     this.add.rectangle(W / 2, H - 144 + 600, 8000, 1200, 0x22262f);
@@ -3781,6 +4339,7 @@ class Main extends SoloEffects {
       .setOrigin(0, 0.5)
       .setStrokeStyle(2, 0x000000);
     this.manaFill = this.add.rectangle(24, H - 72, 0, 14, 0xb36cff).setOrigin(0, 0.5);
+    this.buildMomentumGauge();
   }
   moveCard(z, ty, delay, ease) {
     z.cur = ty;
@@ -3980,7 +4539,9 @@ class Main extends SoloEffects {
           () => goScene(this, 'lobby'),
           () => {
             this.confirming = false;
-            this.net.leave();
+            if (this.net) this.net.leave();
+            else if (this.yandexMatch)
+              this.end({ winner: 'black', killer: null, reason: 'surrender', score: this.battle.players.white.score.summary() });
           },
           () => {
             this.confirming = !this.confirming;
@@ -3989,6 +4550,45 @@ class Main extends SoloEffects {
       }
     }
     if (this.panel) this.panel.message.setText(message);
+  }
+  advanceYandexReplay() {
+    if (!this.yandexOpponent || !this.battle) return;
+    const battle = this.battle;
+    while (this.yandexActionIndex < this.yandexOpponent.actions.length) {
+      const event = this.yandexOpponent.actions[this.yandexActionIndex];
+      if (event.at > battle.now) break;
+      this.yandexActionIndex++;
+      const player = battle.players.black;
+      player.hand = event.handBefore.slice();
+      player.mana = event.manaBefore;
+      player.rev = event.revBefore;
+      const baseR = ROWS - 1 - event.r;
+      let error = battle.play('black', {
+        rev: player.rev,
+        slot: player.hand.indexOf(event.card),
+        card: event.card,
+        c: event.c,
+        r: baseR,
+      });
+      if (error === 'busy') {
+        for (let r = 0; r < ROWS / 2 && error; r++) {
+          for (let c = 0; c < COLS && error; c++) {
+            error = battle.play('black', {
+              rev: player.rev,
+              slot: player.hand.indexOf(event.card),
+              card: event.card,
+              c,
+              r,
+            });
+          }
+        }
+      }
+      if (!error) {
+        player.hand = event.handAfter.slice();
+        player.mana = event.manaAfter;
+        player.rev = event.revAfter;
+      }
+    }
   }
   networkUpdate(dt) {
     const net = this.net;
@@ -4051,10 +4651,11 @@ class Main extends SoloEffects {
         this.tickCountdown(this.countdown - dt);
         return;
       }
-      this.aiPlay(dt);
+      if (!this.yandexOpponent) this.aiPlay(dt);
       this.chUpdate(dt);
       const b = this.battle;
       b.step(dt);
+      this.advanceYandexReplay();
       this.showFrame(b.frame('white'));
       b.events.length = 0;
       this.worldView.update(dt);
@@ -4069,6 +4670,9 @@ class Main extends SoloEffects {
     this.over = true;
     setYandexGameplay(false);
     const won = result.winner === this.mySide;
+    if (this.net?.info?.clanBattle && result.winner) {
+      void recordClanBattle(won).catch((error) => console.warn('Clan battle points could not be saved', error));
+    }
     const oldElo = elo;
     this.ratings = result.score.ratings;
     const cz = cheatOn && !this.net;
@@ -4088,25 +4692,32 @@ class Main extends SoloEffects {
           : payout(won, result.score.points, !!this.challenger);
     elo = Math.max(0, elo + delta + eloB);
     saveElo(elo);
-    if (this.net && !cz && !repeated && window.YaGames) void submitYandexElo(elo);
+    if ((this.net || this.yandexMatch) && !cz && !repeated && window.YaGames) void submitYandexElo(elo);
     const real = elo - oldElo;
+    let passXpReward = 0;
     if (!cz && !repeated) {
-      // Matches advance pass quests only; pass XP is awarded exclusively when a quest is claimed.
       seasonPass.quests = recordPassMatch(seasonPass.quests, won);
       savePass();
       if (won) {
+        passXpReward = awardPassXp(rollPassWinXp());
         wins++;
         saveWins(wins);
         if (this.challenger) {
           beaten.add(this.challenger.id);
           saveBeaten();
+          seasonPass.quests = recordPassEvent(seasonPass.quests, 'bossDefeated', this.challenger.id);
+          savePass();
         }
       }
       tokens += gain + tokB;
       saveTokens();
     }
+    if (this.yandexMatch && !this.yandexSessionPushed) {
+      this.yandexSessionPushed = true;
+      void pushYandexMultiplayerSession(elo, wins);
+    }
     const rewards = cz || repeated ? [] : grantEloRewards();
-    const aiChange = this.net || this.challenger || cz ? null : updateAIRoster(won);
+    const aiChange = this.net || this.yandexMatch || this.challenger || cz ? null : updateAIRoster(won);
     const st = result.score,
       killer = result.killer?.name || 'неизвестная сила';
     const ended =
@@ -4160,7 +4771,7 @@ class Main extends SoloEffects {
     const eloTxt = 'ELO: ' + oldElo + ' → ' + elo + '  (' + (real >= 0 ? '+' : '') + real + ')';
     if (!won) {
       T(top, W / 2, H / 2 - 285, 'Поражение', '60px', '#ff8a8a', true);
-      T(top, W / 2, H / 2 - 230, this.net ? 'Сетевой матч · 1 на 1' : 'Ваш король пал', '24px', '#dfe5ee');
+      T(top, W / 2, H / 2 - 230, this.yandexMatch ? 'Асинхронный матч Яндекс Игр' : this.net ? 'Сетевой матч · 1 на 1' : 'Ваш король пал', '24px', '#dfe5ee');
       if (killerKey && this.textures.exists(killerKey)) {
         const im = this.add.image(W / 2, H / 2 - 135, killerKey);
         im.setScale(110 / Math.max(im.width, im.height, 1));
@@ -4206,7 +4817,9 @@ class Main extends SoloEffects {
         [eloTxt, '#7be39a'],
         ['Жетоны: +' + (gain + tokB) + '  (всего ' + tokens + ')', '#ffe08a'],
       ];
-      if (cz) lines.push(['Секретный режим: ELO и жетоны не начисляются', '#e0a8ff']);
+      if (!cz && !repeated)
+        lines.push([passXpReward > 0 ? `Боевой пропуск: +${passXpReward} XP` : 'Боевой пропуск уже заполнен', '#d9b7ff']);
+      if (cz) lines.push(['Секретный режим: ELO, жетоны и опыт не начисляются', '#e0a8ff']);
       if (this.challenger) lines.push(['Босс ' + this.challenger.name + ' повержен!', '#ff9f9f']);
       rewards.forEach((r) =>
         lines.push([
@@ -4307,11 +4920,19 @@ const DPR = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
 const gw = () => Math.round(window.innerWidth * DPR),
   gh = () => Math.round(window.innerHeight * DPR);
 (() => {
+  const textPrototype = Phaser.GameObjects.Text.prototype,
+    setText = textPrototype.setText;
+  textPrototype.setText = function (content) {
+    this.__localeSource = content;
+    return setText.call(this, translateText(content, SETTINGS.language));
+  };
   const G = Phaser.GameObjects.GameObjectFactory.prototype,
     o = G.text; // CanvasRenderer reads frame.source.resolution set by the constructor, not setResolution().
   G.text = function (x, y, content, style) {
-    const resolution = Math.max(1, Math.min(3, Math.ceil(Math.min(gw() / W, gh() / H))));
-    return o.call(this, x, y, content, { ...style, resolution });
+    const resolution = Math.max(1, Math.min(3, Math.ceil(Math.min(gw() / W, gh() / H)))),
+      object = o.call(this, x, y, translateText(content, SETTINGS.language), { ...style, resolution });
+    object.__localeSource = content;
+    return object;
   };
 })();
 try {

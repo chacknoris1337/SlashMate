@@ -1,4 +1,29 @@
-# Public multiplayer hosting (without Cloudflare)
+# Multiplayer hosting
+
+## Yandex Games multiplayer and clans with GamePush (no Render)
+
+The Yandex build can use GamePush Channels for live 1v1 rooms and clan channels, without a SlashMate Node.js server. This replaces the old Yandex asynchronous-session button that could stop at “no saved opponent games.” GamePush multiplayer runs with one client hosting the authoritative simulation; the other client sends inputs and receives state snapshots. As with any client-hosted match, it is not tamper-proof competitive anti-cheat.
+
+### One-time GamePush setup
+
+1. Create a GamePush project, add Yandex Games as a platform, and copy its numeric **Project ID** and **Public Token** from the JavaScript install settings. These are public client configuration values, not server secrets.
+2. In **Channels → Templates**, create a public, visible two-player template tagged `slashmate_pvp` (region Auto; members may join; capacity 2).
+3. Create a public, visible clan template tagged `slashmate_clan`, capacity 20. Add numeric channel fields `points`, `wins`, and `losses` (default 0); allow members to add to those values. Create a String player field `slashmate_name` for the display-name feature.
+4. Build with the project configuration:
+
+   ```sh
+   GAMEPUSH_PROJECT_ID=<numeric-id> \
+   GAMEPUSH_PUBLIC_TOKEN=<public-token> \
+   GAMEPUSH_PVP_TEMPLATE=slashmate_pvp \
+   GAMEPUSH_CLAN_TEMPLATE=slashmate_clan \
+   npm run build:yandex
+   ```
+
+5. Upload `exports/SlashMate-Yandex-Games.zip` to Yandex Games. The archive embeds the GamePush public config, uses GamePush for live matches and clan channels, and does not need Render URLs.
+
+If no GamePush ID/token is embedded, the build still succeeds but the GamePush option reports a setup error. GamePush rooms and clans require the matching channel templates to exist in that project's dashboard. The old `/api/clans` service remains available for non-Yandex hosting if `SLASHMATE_API_URL` is configured.
+
+## Live multiplayer hosting
 
 The repository includes a Render Blueprint (`render.yaml`) for a single Node.js Web Service. Render accepts WebSocket connections, so the public game endpoint will be `wss://<your-service>.onrender.com/ws` after deployment.
 
@@ -22,6 +47,20 @@ The repository includes a Render Blueprint (`render.yaml`) for a single Node.js 
    ```
 
 6. Upload `exports/SlashMate-Yandex-Games.zip` to Yandex Games. The ZIP must be rebuilt whenever the WebSocket host URL changes.
+
+## Clans and clan battles
+
+The server also exposes a small clan service at `/api/clans`. Players can create a clan, join by invite code, see the top-ten clan ranking, and queue for a live 1v1 against a member of a different clan. A clan-battle win adds 3 clan points and a loss adds 1. The battle itself uses the same authoritative WebSocket simulation as regular PvP.
+
+The browser creates a random guest profile ID in local storage; the clan API uses it to remember membership. It is not a Yandex account or secure authentication, so this MVP is suitable for testing and casual play, not competitive anti-cheat use. Clan data is written to `data/clans.json` by default. Set `CLAN_STORE_PATH` to a mounted persistent file path on a host with durable storage. The free Render service has ephemeral storage, so its clan data can reset on redeploy or restart.
+
+When building the Yandex archive, the API origin is inferred from `SLASHMATE_WS_URL`. If the API is hosted on a different HTTPS origin, set `SLASHMATE_API_URL` as well:
+
+```sh
+SLASHMATE_WS_URL=wss://<your-service>.onrender.com/ws \
+SLASHMATE_API_URL=https://<your-service>.onrender.com \
+npm run build:yandex
+```
 
 ## Important limitations
 

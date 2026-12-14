@@ -6,6 +6,7 @@ const errors = {
   unavailable: 'Нет связи с сервером. Проверьте подключение.',
   standalone: 'Скачанный HTML работает офлайн. Для сетевой игры откройте SlashMate с адреса сервера.',
   platformServer: 'Сетевой режим для этой версии игры ещё не подключён к серверу.',
+  clan: 'Клановая битва доступна только участникам клана. Обновите список кланов и попробуйте ещё раз.',
 };
 
 export const denied = {
@@ -43,8 +44,13 @@ export class Online {
     this.lastOnline = this.started;
   }
 
-  search(deck, masters, mode) {
+  search(deck, masters, mode, queueOptions = null) {
     this.join = { type: 'join', deck, masters, mode };
+    if (queueOptions?.queue === 'clan' && typeof queueOptions.playerId === 'string') {
+      this.join.queue = 'clan';
+      this.join.playerId = queueOptions.playerId;
+      this.clanBattle = true;
+    }
     this.connect();
   }
 

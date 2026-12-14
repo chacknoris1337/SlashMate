@@ -450,7 +450,7 @@ export class Unit {
       if (!v.dead) {
         v.hurt(this.jumpVictimDmg, true, false, this);
         this.world.emit('slash', v.x, v.y, { look: this.look, big: true });
-        if (v.dead || v.hp <= 0) this.cd = Math.min(this.cd, 300);
+        if (v.dead || v.hp <= 0) this.cd = Math.min(this.cd, this.cfg.killJumpCd || 300);
       }
     }
     if (t >= 1) this.land();

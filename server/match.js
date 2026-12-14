@@ -12,6 +12,7 @@ export class Match {
   constructor(white, black, now, onFinish) {
     this.id = crypto.randomUUID();
     this.seats = [white, black];
+    this.clanBattle = Boolean(white.clanId && black.clanId && white.clanId !== black.clanId);
     this.mode = white.mode === black.mode ? white.mode : 'standard';
     this.battle = new Battle({ mode: this.mode, white, black });
     this.phase = 'loading';
@@ -34,6 +35,13 @@ export class Match {
         ticket: p.ticket,
         mode: this.mode,
         masters: p.masters,
+        ...(this.clanBattle
+          ? {
+              clanBattle: true,
+              clanName: p.clanName,
+              opponentClanName: this.seats[index === 0 ? 1 : 0].clanName,
+            }
+          : {}),
       };
     }
   }
@@ -156,6 +164,6 @@ export class Match {
       p.match = null;
       p.send(p.result);
     }
-    this.onFinish(this, now);
+    this.onFinish(this, now, winner, reason);
   }
 }

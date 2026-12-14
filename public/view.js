@@ -184,6 +184,7 @@ export class BattleView {
         break;
       case 'die':
         if (e.type === 'king') s.boom(x, y);
+        u?.fall(e);
         break;
       case 'swing':
         u?.swing();

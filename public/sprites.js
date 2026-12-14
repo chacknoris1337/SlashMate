@@ -34,6 +34,11 @@ export class PieceSprite extends Phaser.GameObjects.Container {
     this.age = 0;
     this.dustT = 0;
     this.ghostT = 0;
+    this.hp = this.cfg.hp;
+    this.damageWobbleT = 0;
+    this.damageWobbleAmp = 0;
+    this.appliedDamageAngle = 0;
+    this.falling = false;
     const isKing = type === 'king',
       key = side + '_' + (this.cfg.sprite || type),
       feet = CELL * 0.4,
@@ -333,6 +338,13 @@ export class PieceSprite extends Phaser.GameObjects.Container {
       this.shadow.scaleX += (1 - this.shadow.scaleX) * 0.2;
     }
   }
+  applyDamageWobble(dt) {
+    if (this.damageWobbleT <= 0) return;
+    this.damageWobbleT = Math.max(0, this.damageWobbleT - dt);
+    const fade = this.damageWobbleT / 420;
+    this.appliedDamageAngle = Math.sin(this.age * 0.075) * this.damageWobbleAmp * fade;
+    this.body.angle += this.appliedDamageAngle;
+  }
   hookLine(x2, y2) {
     const g = this.scene.add.graphics().setDepth(65);
     g.lineStyle(4, 0xffd166, 1);
@@ -342,23 +354,44 @@ export class PieceSprite extends Phaser.GameObjects.Container {
     this.scene.tweens.add({ targets: g, alpha: 0, duration: 380, onComplete: () => g.destroy() });
   }
 
-  fall() {
+  fall(event = {}) {
+    if (this.falling) return;
+    this.falling = true;
     if (this.marker) this.marker.destroy();
     SFX.play('die');
-    this.scene.poof(this.x, this.y, this.side);
-    if (this.scene.say && this.scene.challenger && !this.cfg.obstacle) {
-      if (this.side === 'white' && Math.random() < 0.35) this.scene.say('kill');
-      else if (this.side === 'black' && Math.random() < 0.3) this.scene.say('loss');
+    const airborne = !!event.airborne,
+      dir = event.fallDir || (Math.random() < 0.5 ? -1 : 1),
+      s = this.scene,
+      x = this.x,
+      y = this.y;
+    s.dust(x, y + CELL * 0.38, airborne ? 7 : 5, airborne ? 18 : 12, this.side === 'white' ? 0xe7edf6 : 0x363946);
+    if (airborne) s.shock(x, y, CELL * 0.55, this.side === 'white' ? 0xdce8f7 : 0x262a33);
+    if (s.say && s.challenger && !this.cfg.obstacle) {
+      if (this.side === 'white' && Math.random() < 0.35) s.say('kill');
+      else if (this.side === 'black' && Math.random() < 0.3) s.say('loss');
     }
-    this.scene.tweens.add({
+    this.setDepth(60);
+    s.tweens.add({
       targets: this,
+      x: x + dir * CELL * (airborne ? 1.25 : 0.42),
+      y: y + (airborne ? -CELL * 1.05 : CELL * 0.12),
       alpha: 0,
-      scale: 0.3,
-      angle: this.side === 'white' ? -75 : 75,
-      duration: this.type === 'king' ? 600 : 260,
-      ease: 'Back.easeIn',
-      onComplete: () => this.destroy(),
+      scale: airborne ? 0.68 : 0.78,
+      delay: airborne ? 160 : 100,
+      duration: airborne ? 520 : this.type === 'king' ? 620 : 430,
+      ease: airborne ? 'Cubic.easeOut' : 'Quad.easeIn',
+      onComplete: () => {
+        if (s.poof) s.poof(this.x, this.y, this.side);
+        this.destroy();
+      },
     });
+    s.tweens.add({
+      targets: this.body,
+      angle: dir * (airborne ? 440 : 92),
+      duration: airborne ? 520 : this.type === 'king' ? 620 : 430,
+      ease: airborne ? 'Cubic.easeOut' : 'Quad.easeIn',
+    });
+    for (const shadow of this.shadows) s.tweens.add({ targets: shadow, alpha: 0, duration: 180 });
   }
   kingAttack(sx, sy, a) {
     const w = this.side === 'white';
@@ -397,7 +430,15 @@ export class PieceSprite extends Phaser.GameObjects.Container {
   setState(data) {
     this.setLook(data.look);
     if (this.turretHead && Number.isFinite(data.aim)) this.turretHead.setRotation(data.aim);
-    this.bar.width = this.barW * (data.hp / this.cfg.hp);
+    if (Number.isFinite(data.hp)) {
+      if (data.hp < this.hp) {
+        const healthRatio = Phaser.Math.Clamp(data.hp / this.cfg.hp, 0, 1);
+        this.damageWobbleAmp = 4 + (1 - healthRatio) * 12;
+        this.damageWobbleT = 420;
+      }
+      this.hp = data.hp;
+      this.bar.width = this.barW * (data.hp / this.cfg.hp);
+    }
     this.ice.setVisible(!!data.ice);
     if (data.slow) this.sprite.setTint(0xff9a6a);
     else this.sprite.clearTint();
@@ -421,6 +462,10 @@ export class PieceSprite extends Phaser.GameObjects.Container {
   }
   step(dt) {
     this.age += dt;
+    if (this.appliedDamageAngle) {
+      this.body.angle -= this.appliedDamageAngle;
+      this.appliedDamageAngle = 0;
+    }
     if (!this.landed) return;
     if (this.jumping) {
       const t = this.jumpProgress,
@@ -430,7 +475,7 @@ export class PieceSprite extends Phaser.GameObjects.Container {
       this.shadowOuter.setScale(1 - 0.45 * k);
       this.shadow.setScale(1 - 0.45 * k);
       this.cast.setAlpha(0.22 * (1 - 0.85 * k));
-
+      this.applyDamageWobble(dt);
       return;
     }
     if (this.dashing) {
@@ -442,6 +487,7 @@ export class PieceSprite extends Phaser.GameObjects.Container {
       }
     }
     this.walk(dt);
+    this.applyDamageWobble(dt);
   }
 }
 export class TowerSprite extends Phaser.GameObjects.Container {

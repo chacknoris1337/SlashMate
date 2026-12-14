@@ -7,7 +7,7 @@ const fonts = [
   'russo-one-latin-400-normal.woff2',
 ];
 
-const [{ outputFiles }, phaser, template, fontData] = await Promise.all([
+const [{ outputFiles }, phaser, template, fontData, newsBanner] = await Promise.all([
   build({
     entryPoints: ['public/bootstrap.js'],
     bundle: true,
@@ -21,6 +21,7 @@ const [{ outputFiles }, phaser, template, fontData] = await Promise.all([
   readFile('node_modules/phaser/dist/phaser.min.js', 'utf8'),
   readFile('public/index.html', 'utf8'),
   Promise.all(fonts.map((name) => readFile(`public/fonts/${name}`))),
+  readFile('public/news-banner.jpg'),
 ]);
 
 function inlineScript(source, type = '') {
@@ -28,10 +29,14 @@ function inlineScript(source, type = '') {
   return `<script${type ? ` type="${type}"` : ''}>\n${safe}\n</script>`;
 }
 
+const bannerUrl = `data:image/jpeg;base64,${newsBanner.toString('base64')}`,
+  bundledGame = outputFiles[0].text.replaceAll('/news-banner.jpg', bannerUrl);
+if (bundledGame === outputFiles[0].text) throw new Error('News banner URL was not found in the bundled game.');
+
 let html = template
   .replace('<title>SlashMate · Онлайн</title>', '<title>SlashMate · автономная игра</title>')
   .replace('<script src="/phaser.min.js"></script>', () => inlineScript(phaser))
-  .replace('<script type="module" src="/bootstrap.js"></script>', () => inlineScript(outputFiles[0].text, 'module'));
+  .replace('<script type="module" src="/bootstrap.js"></script>', () => inlineScript(bundledGame, 'module'));
 
 for (let i = 0; i < fonts.length; i++) {
   const localUrl = `url('/fonts/${fonts[i]}')`;
@@ -52,7 +57,7 @@ const bodyClose = html.lastIndexOf('</body>');
 if (bodyClose < 0) throw new Error('Standalone template is missing its closing body tag.');
 html = `${html.slice(0, bodyClose)}<template id="third-party-licenses"><pre>${licenses}</pre></template>\n${html.slice(bodyClose)}`;
 
-if (html.includes('/game.js') || html.includes('/phaser.min.js') || html.includes('/fonts/')) {
+if (html.includes('/game.js') || html.includes('/phaser.min.js') || html.includes('/fonts/') || html.includes('/news-banner.jpg')) {
   throw new Error('Standalone HTML still refers to external local assets.');
 }
 if (/<\/script/i.test(outputFiles[0].text)) {

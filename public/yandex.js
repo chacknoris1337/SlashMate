@@ -38,6 +38,64 @@ export function initYandex() {
   return sdkPromise;
 }
 
+export function readYandexSessionTimeline(session) {
+  if (!Array.isArray(session?.timeline)) return [];
+  return session.timeline
+    .map((event) => {
+      const payload = event?.payload;
+      if (!payload || typeof payload !== 'object') return null;
+      return { ...payload, at: Number.isFinite(event.time) ? event.time : payload.at };
+    })
+    .filter(Boolean);
+}
+
+export async function initYandexMultiplayerSessions(elo = 400) {
+  const sdk = await initYandex();
+  const sessions = sdk?.multiplayer?.sessions;
+  if (typeof sessions?.init !== 'function' || typeof sessions?.commit !== 'function' || typeof sessions?.push !== 'function')
+    return { ok: false, reason: 'unavailable' };
+  const rating = Math.max(0, Math.floor(Number(elo) || 0));
+  try {
+    const opponents = await sessions.init({
+      count: 1,
+      isEventBased: false,
+      maxOpponentTurnTime: 30000,
+      meta: { meta1: { min: Math.max(0, rating - 500), max: rating + 500 } },
+    });
+    return { ok: true, opponents: Array.isArray(opponents) ? opponents : [] };
+  } catch (error) {
+    console.warn('Yandex multiplayer sessions initialization failed', error);
+    return { ok: false, reason: 'init-failed' };
+  }
+}
+
+export function commitYandexMultiplayerEvent(payload) {
+  if (typeof window === 'undefined') return false;
+  const commit = window.ysdk?.multiplayer?.sessions?.commit;
+  if (typeof commit !== 'function') return false;
+  try {
+    const result = commit.call(window.ysdk.multiplayer.sessions, payload);
+    if (result && typeof result.catch === 'function') result.catch((error) => console.warn('Yandex multiplayer event commit failed', error));
+    return true;
+  } catch (error) {
+    console.warn('Yandex multiplayer event commit failed', error);
+    return false;
+  }
+}
+
+export async function pushYandexMultiplayerSession(elo, wins) {
+  if (typeof window === 'undefined') return false;
+  const sessions = window.ysdk?.multiplayer?.sessions;
+  if (typeof sessions?.push !== 'function') return false;
+  try {
+    await sessions.push({ meta1: Math.max(0, Math.floor(Number(elo) || 0)), meta2: Math.max(0, Math.floor(Number(wins) || 0)) });
+    return true;
+  } catch (error) {
+    console.warn('Yandex multiplayer session publish failed', error);
+    return false;
+  }
+}
+
 export async function getYandexEloLeaderboard() {
   const sdk = await initYandex();
   const leaderboards = sdk?.leaderboards;

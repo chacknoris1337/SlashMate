@@ -1,9 +1,10 @@
 const SETTINGS = (() => {
-  let d = { vol: 1, dmg: true, shake: true };
+  let d = { vol: 1, dmg: true, shake: true, language: 'ru' };
   try {
     const j = JSON.parse(localStorage.getItem('cr_settings_v38'));
     if (j) d = Object.assign(d, j);
   } catch (e) {}
+  d.language = d.language === 'en' ? 'en' : 'ru';
   return d;
 })();
 function saveSettings() {

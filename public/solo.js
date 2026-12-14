@@ -748,14 +748,14 @@ export class SoloEffects extends Effects {
   }
   setupChallenger() {
     const ch = this.challenger;
-    this.avX = 86;
-    this.avY = 172;
+    this.avX = 84;
+    this.avY = 100;
     this.add
       .rectangle(BX + BW / 2, BY + BH / 2, BW + 18, BH + 18)
       .setStrokeStyle(4, 0xff4040, 0.85)
       .setDepth(2);
     this.add
-      .text(this.avX, 112, 'БОСС', {
+      .text(this.avX, this.avY - 74, 'БОСС', {
         fontFamily: 'Georgia, serif',
         fontSize: '15px',
         color: '#ff8a8a',
@@ -825,11 +825,18 @@ export class SoloEffects extends Effects {
     g.strokeRoundedRect(0, -h / 2, w, h, 12);
     g.fillTriangle(0, -8, -16, 0, 0, 8);
     t.setPosition(14, -h / 2 + 10);
-    const c = this.add.container(this.avX + 62, this.avY - 30, [g, t]).setDepth(100);
+    const c = this.add.container(this.avX + 38, this.avY, [g, t]).setDepth(100);
     this.bubble = c;
     c.setAlpha(0);
     c.setScale(0.6);
-    this.tweens.add({ targets: c, alpha: 1, scale: 1, duration: 220, ease: 'Back.easeOut' });
+    this.tweens.add({
+      targets: c,
+      x: this.avX + 66,
+      alpha: 1,
+      scale: 1,
+      duration: 260,
+      ease: 'Back.easeOut',
+    });
     this.time.delayedCall(3600, () => {
       if (this.bubble === c) {
         this.tweens.add({

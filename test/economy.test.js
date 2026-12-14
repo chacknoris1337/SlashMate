@@ -6,14 +6,20 @@ import {
   PASS_MAX_LEVEL,
   PASS_QUESTS,
   PASS_REWARDS,
+  PASS_WIN_XP_MAX,
+  PASS_WIN_XP_MIN,
   PASS_XP_PER_LEVEL,
+  canSellPiece,
   claimPassQuest,
   normalizePassQuests,
   passLevel,
   passQuestStatus,
   passRewardStatus,
+  pieceSellValue,
+  recordPassEvent,
   recordPassMatch,
   rollAstralReward,
+  rollPassWinXp,
 } from "../public/economy.js";
 
 test("60-tier pass caps progression and puts the Amazon on the final premium tier", () => {
@@ -29,6 +35,17 @@ test("60-tier pass caps progression and puts the Amazon on the final premium tie
   assert.ok(PASS_CRYSTAL_COST > 0);
   assert.ok(AD_CRYSTAL_REWARD > 0);
   assert.ok(PASS_REWARDS.free.filter((reward) => reward.kind === "astral").length < 6);
+});
+
+test("battle-pass XP for victories is randomized inclusively from 50 to 100", () => {
+  assert.equal(PASS_WIN_XP_MIN, 50);
+  assert.equal(PASS_WIN_XP_MAX, 100);
+  assert.equal(rollPassWinXp(() => 0), 50);
+  assert.equal(rollPassWinXp(() => 0.999999), 100);
+  for (const sample of [0.01, 0.2, 0.5, 0.8, 0.99]) {
+    const xp = rollPassWinXp(() => sample);
+    assert.ok(xp >= 50 && xp <= 100, `got ${xp} XP`);
+  }
 });
 
 test("reward cards map free/premium tracks to claimable, locked, and claimed states", () => {
@@ -64,6 +81,33 @@ test("daily, weekly and season quests progress from completed matches and pay XP
   const nextMonday = monday + 7 * 24 * 60 * 60 * 1000;
   assert.equal(passQuestStatus(reward.quests, "weekly", "weekly-play-10", nextMonday).progress, 0);
   assert.equal(passQuestStatus(reward.quests, "season", "season-win-30", nextMonday).progress, 1);
+});
+
+test("crate, named-boss, and specific-craft quests advance only for matching events", () => {
+  const now = Date.UTC(2026, 0, 5, 12);
+  let quests = normalizePassQuests(null, now);
+  quests = recordPassEvent(quests, "crateOpened", null, now);
+  assert.equal(passQuestStatus(quests, "daily", "daily-crate-1", now).progress, 1);
+
+  quests = recordPassEvent(quests, "bossDefeated", "magnus", now);
+  assert.equal(passQuestStatus(quests, "weekly", "weekly-boss-mittens", now).progress, 0);
+  quests = recordPassEvent(quests, "bossDefeated", "mittens", now);
+  assert.equal(passQuestStatus(quests, "weekly", "weekly-boss-mittens", now).complete, true);
+
+  quests = recordPassEvent(quests, "crafted", "samurai", now);
+  assert.equal(passQuestStatus(quests, "season", "season-craft-dragonbishop", now).progress, 0);
+  quests = recordPassEvent(quests, "crafted", "dragonbishop", now);
+  assert.equal(passQuestStatus(quests, "season", "season-craft-dragonbishop", now).complete, true);
+});
+
+test("selling returns more tokens for rarer figures and protects starter/minimum-deck pieces", () => {
+  const owned = new Set(["pawn", "knight", "dragonbishop", "bishop"]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(pieceSellValue), [1, 2, 3, 4, 5, 6]);
+  assert.equal(canSellPiece("pawn", owned, ["pawn", "knight", "bishop"], 3, ["pawn", "knight", "bishop"]), false);
+  assert.equal(canSellPiece("dragonbishop", owned, ["pawn", "knight", "bishop"], 3, ["pawn", "knight", "bishop"]), true);
+  assert.equal(canSellPiece("bishop", owned, ["pawn", "knight", "bishop"], 3, ["pawn", "knight", "bishop"]), false);
+  assert.equal(canSellPiece("knight", owned, ["pawn", "knight", "bishop", "rook"], 3, ["pawn", "knight", "bishop"]), false);
+  assert.equal(canSellPiece("not-owned", owned, [], 3, ["pawn", "knight", "bishop"]), false);
 });
 
 test("Astral Cache rewards are smaller than the former high-yield ranges", () => {
