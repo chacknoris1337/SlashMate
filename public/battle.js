@@ -170,7 +170,13 @@ export class Battle {
     this.units.splice(this.units.indexOf(u), 1);
     const source = u.lastSrc;
     const fallDir = source && Number.isFinite(source.x) ? Math.sign(u.x - source.x) || u.look || 1 : u.look || 1;
-    u.effect('die', { side: u.side, type: u.type, airborne: u.airborne || u.cfg.flying, fallDir });
+    u.effect('die', {
+      side: u.side,
+      type: u.type,
+      airborne: u.airborne || u.cfg.flying,
+      fallDir,
+      deathDamage: round(u.deathDamage || 0),
+    });
     if (this.winner || u.cfg.obstacle || u.type === 'sapling') return;
     const enemy = other(u.side),
       src = u.lastSrc;

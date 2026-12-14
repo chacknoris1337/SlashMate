@@ -363,7 +363,12 @@ export class PieceSprite extends Phaser.GameObjects.Container {
       dir = event.fallDir || (Math.random() < 0.5 ? -1 : 1),
       s = this.scene,
       x = this.x,
-      y = this.y;
+      y = this.y,
+      lethalForce = Phaser.Math.Clamp((Number(event.deathDamage) || 0) / Math.max(1, this.cfg.hp), 0, 3) / 3,
+      travel = 1.4 + lethalForce * 2.1,
+      duration = Math.round(980 - lethalForce * 360),
+      fadeDelay = Math.round(300 + lethalForce * 50),
+      fadeDuration = Math.round(duration * 0.72);
     s.dust(x, y + CELL * 0.38, airborne ? 7 : 5, airborne ? 18 : 12, this.side === 'white' ? 0xe7edf6 : 0x363946);
     if (airborne) s.shock(x, y, CELL * 0.55, this.side === 'white' ? 0xdce8f7 : 0x262a33);
     if (s.say && s.challenger && !this.cfg.obstacle) {
@@ -373,13 +378,18 @@ export class PieceSprite extends Phaser.GameObjects.Container {
     this.setDepth(60);
     s.tweens.add({
       targets: this,
-      x: x + dir * CELL * (airborne ? 1.25 : 0.42),
-      y: y + (airborne ? -CELL * 1.05 : CELL * 0.12),
-      alpha: 0,
+      x: x + dir * CELL * travel,
+      y: y + (airborne ? -CELL * (1.05 + lethalForce * 0.5) : CELL * (0.12 + lethalForce * 0.12)),
       scale: airborne ? 0.68 : 0.78,
-      delay: airborne ? 160 : 100,
-      duration: airborne ? 520 : this.type === 'king' ? 620 : 430,
+      duration,
       ease: airborne ? 'Cubic.easeOut' : 'Quad.easeIn',
+    });
+    s.tweens.add({
+      targets: this,
+      alpha: 0,
+      delay: fadeDelay,
+      duration: fadeDuration,
+      ease: 'Quad.easeIn',
       onComplete: () => {
         if (s.poof) s.poof(this.x, this.y, this.side);
         this.destroy();
@@ -387,8 +397,8 @@ export class PieceSprite extends Phaser.GameObjects.Container {
     });
     s.tweens.add({
       targets: this.body,
-      angle: dir * (airborne ? 440 : 92),
-      duration: airborne ? 520 : this.type === 'king' ? 620 : 430,
+      angle: dir * (airborne ? 540 + lethalForce * 360 : 95 + lethalForce * 110),
+      duration,
       ease: airborne ? 'Cubic.easeOut' : 'Quad.easeIn',
     });
     for (const shadow of this.shadows) s.tweens.add({ targets: shadow, alpha: 0, duration: 180 });

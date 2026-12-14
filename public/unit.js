@@ -218,11 +218,12 @@ export class Unit {
     if (this.dead) return;
     this.hp = Math.max(0, this.hp - n);
     if (!quiet) this.effect('hit', { n: Math.round(10 * n) / 10, crit });
-    if (this.hp <= 0) this.die();
+    if (this.hp <= 0) this.die(n);
   }
-  die() {
+  die(lethalDamage = 0) {
     if (this.dead) return;
     this.dead = true;
+    this.deathDamage = Math.max(0, Number(lethalDamage) || 0);
     if (this.type === 'torpedo') this.world.torpedoBlast(this);
     if (this.heldBy) {
       this.heldBy.shield = null;
