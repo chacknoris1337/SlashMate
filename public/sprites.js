@@ -564,6 +564,7 @@ export class TowerSprite extends Phaser.GameObjects.Container {
       onComplete: () => this.destroy(),
     });
 
-    this.scene.banner(this.side === 'white' ? 'Белый король вышел мстить!' : 'Чёрный король вышел мстить!');
+    const corner = { nw: 'северо-западный', ne: 'северо-восточный', se: 'юго-восточный', sw: 'юго-западный' }[this.battleSide];
+    this.scene.banner(corner ? `${corner} король вышел мстить!` : this.side === 'white' ? 'Белый король вышел мстить!' : 'Чёрный король вышел мстить!');
   }
 }

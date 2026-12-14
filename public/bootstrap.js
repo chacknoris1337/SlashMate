@@ -1,4 +1,5 @@
 import { cancelYandexCloudSavePreparation, prepareYandexCloudSave } from './yandex.js';
+import { prepareAccountSave } from './account-save.js';
 
 // Restore cloud data before game.js reads local progress, but never let an
 // unavailable or stalled Yandex SDK prevent the game from starting locally.
@@ -25,4 +26,6 @@ try {
   clearTimeout(startupTimer);
 }
 
+await prepareAccountSave();
 await import('./game.js');
+await import('./account-ui.js');

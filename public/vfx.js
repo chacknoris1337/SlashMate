@@ -30,25 +30,37 @@ export class Effects extends Phaser.Scene {
       },
     });
   }
-  setupFog() {
+  setupFog(format = 'duel', side = 'white') {
     this.fogCells = [];
-    for (let r = 0; r < ROWS / 2; r++)
+    this.fogFormat = format;
+    this.fogSide = side;
+    const rows = format === 'duel' ? ROWS / 2 : ROWS;
+    for (let r = 0; r < rows; r++)
       for (let c = 0; c < COLS; c++) {
         const x = BX + c * CELL + CELL / 2,
           y = BY + r * CELL + CELL / 2;
         const rc = this.add.rectangle(x, y, CELL + 1, CELL + 1, 0x0b0f1a, 0.96).setDepth(47);
         this.fogCells.push({ rc, x, y, a: 0.96 });
       }
-    this.fogCache = { white: [], black: [] };
+    this.fogCache = { sources: [] };
   }
   fogUpdate(dt) {
-    const srcs = this.fogCache.white,
+    const srcs = this.fogCache.sources,
       R = CELL * 3.5,
-      k = Math.min(1, dt * 0.01);
+      k = Math.min(1, dt * 0.01),
+      cx = BX + BW / 2,
+      cy = BY + (ROWS * CELL) / 2,
+      home = this.fogFormat === 'duel' ? null : ({
+        nw: [BX + CELL * 1.1, BY + CELL * 1.1],
+        ne: [BX + BW - CELL * 1.1, BY + CELL * 1.1],
+        se: [BX + BW - CELL * 1.1, BY + ROWS * CELL - CELL * 1.1],
+        sw: [BX + CELL * 1.1, BY + ROWS * CELL - CELL * 1.1],
+      })[this.fogSide];
     for (const f of this.fogCells) {
-      let vis = false;
-      for (const s of srcs) {
-        if (Phaser.Math.Distance.Between(s.x, s.y, f.x, f.y) <= R) {
+      const ownTerritory = home && (f.x - cx) * (home[0] - cx) + (f.y - cy) * (home[1] - cy) >= 0;
+      let vis = Boolean(ownTerritory);
+      for (const source of srcs) {
+        if (Phaser.Math.Distance.Between(source.x, source.y, f.x, f.y) <= R) {
           vis = true;
           break;
         }

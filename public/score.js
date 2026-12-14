@@ -42,6 +42,15 @@ export class Score {
     return { ratings, points, killed, lost };
   }
   evaluate(battle, side, type, c, r, manaBefore, cfg) {
+    if (battle.format === 'ffa4' || battle.format === 'teams4') {
+      const x = cellX(c), y = cellY(r);
+      const enemies = battle.units.filter((unit) => battle.isEnemy(unit.side, side) && unit.landed && !unit.dead && !unit.cfg.obstacle);
+      const nearest = Math.min(Infinity, ...enemies.map((unit) => distance(unit.x, unit.y, x, y)));
+      const nearbyThreat = enemies.some((unit) => distance(unit.x, unit.y, x, y) < CELL * 2.5);
+      const recentRepeat = this.recentPlays.filter((play) => battle.now - play.t < 7000 && play.type === type).length >= 2;
+      const grade = recentRepeat ? 'inaccuracy' : nearbyThreat ? 'great' : nearest < CELL * 4 ? 'excellent' : manaBefore >= MAX_MANA - 2 && cfg.cost <= 2 ? 'mistake' : 'good';
+      return { grade, why: [[GRADES[grade].pts, nearbyThreat ? 'Враг рядом — подкрепление пригодится' : 'Расширение армии в четырёхстороннем бою']] };
+    }
     // v80 evaluates the bottom half. Flip the black player's view, not the rules.
     const { mode } = battle;
     const flip = (u) => ({ ...u, side: u.side === 'neutral' ? 'neutral' : other(u.side), y: mirrorY(u.y) });

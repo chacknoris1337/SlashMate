@@ -152,16 +152,16 @@ export class Unit {
       src !== this &&
       src.hurt &&
       src.cfg &&
-      src.side !== this.side &&
+      this.world.isEnemy(src.side, this.side) &&
       !ranged &&
       !src.dead
     )
       src.hurt(this.cfg.thorns, false, true, null);
-    if (src && src.side && src.side !== this.side && (src.type || src.label)) this.lastSrc = src;
-    if (this.cfg.berolinaDodge && !this.berolinaDodged && src?.side && src.side !== this.side) {
+    if (src && src.side && this.world.isEnemy(src.side, this.side) && (src.type || src.label)) this.lastSrc = src;
+    if (this.cfg.berolinaDodge && !this.berolinaDodged && src?.side && this.world.isEnemy(src.side, this.side)) {
       this.berolinaDodged = true;
       const sx = Number.isFinite(src.x) ? src.x : this.x,
-        sy = Number.isFinite(src.y) ? src.y : this.y + (this.side === 'white' ? -1 : 1),
+        sy = Number.isFinite(src.y) ? src.y : this.y + this.world.forward(this.side).y,
         dx = this.x - sx,
         dy = this.y - sy,
         d = Math.hypot(dx, dy) || 1,
@@ -241,7 +241,7 @@ export class Unit {
       bd = 1e9;
     for (const u of this.world.units) {
       if (
-        u.side === this.side ||
+        this.world.isAlly(u.side, this.side) ||
         u.dead ||
         !u.landed ||
         u.stealth ||
@@ -263,7 +263,7 @@ export class Unit {
     }
     const e = this.enemy();
     if (e) return e;
-    const t = this.world.towers.find((t) => t.side !== this.side);
+    const t = this.world.enemyTower(this.side, this.x, this.y);
     if (!t) return null;
     return { kind: 'tower', o: t, d: distance(this.x, this.y, t.x, t.y) };
   }
@@ -403,7 +403,7 @@ export class Unit {
     let nw = null,
       nwd = 1e9;
     for (const u of this.world.units) {
-      if (!u.cfg.obstacle || u.cfg.indestructible || u.side === this.side || u.dead) continue;
+      if (!u.cfg.obstacle || u.cfg.indestructible || this.world.isAlly(u.side, this.side) || u.dead) continue;
       const d = wallInfo(u, this.x, this.y).d;
       if (d < nwd) {
         nwd = d;
@@ -465,7 +465,7 @@ export class Unit {
       for (const u of [...this.world.units]) {
         if (
           u === this ||
-          u.side === this.side ||
+          this.world.isAlly(u.side, this.side) ||
           u.dead ||
           !u.landed ||
           (u.stealth && !big) ||
@@ -539,7 +539,7 @@ export class Unit {
           dy = this.vy / sp;
         for (const f of this.world.units) {
           if (f === this || f.dead || !f.landed) continue;
-          if (!(f.side === this.side || f.cfg.obstacle)) continue;
+          if (!(this.world.isAlly(f.side, this.side) || f.cfg.obstacle)) continue;
           let fx = f.x - this.x,
             fy = f.y - this.y,
             d = Math.hypot(fx, fy);
@@ -689,7 +689,7 @@ export class Unit {
     this.ignoreT = Math.max(0, this.ignoreT - dt);
     const m = CELL * 0.6,
       e = this.enemy(),
-      et = this.world.towers.find((t) => t.side !== this.side);
+      et = this.world.enemyTower(this.side, this.x, this.y);
     if (!this.wp || this.kThink <= 0) {
       this.kThink = between(1200, 2200);
       this.wp = { x: between(BX + m, BX + BW - m), y: between(BY + m, BY + BH - m) };
@@ -736,10 +736,12 @@ export class Unit {
       return;
     }
     let goal = null;
-    const et = this.world.towers.find((t) => t.side !== this.side);
+    const et = this.world.enemyTower(this.side, this.x, this.y);
     if (et) goal = { kind: 'tower', o: et };
     else {
-      const k = this.world.units.find((u) => u.side !== this.side && u.type === 'king' && !u.dead);
+      const k = this.world.units
+        .filter((u) => this.world.isEnemy(u.side, this.side) && u.type === 'king' && !u.dead)
+        .sort((a, b) => distance(this.x, this.y, a.x, a.y) - distance(this.x, this.y, b.x, b.y))[0];
       if (k) goal = { kind: 'unit', o: k };
     }
     const e = this.enemy();
@@ -782,15 +784,15 @@ export class Unit {
   }
   kingAI(dt) {
     this.kThink -= dt;
-    const et = this.world.towers.find((t) => t.side !== this.side);
+    const et = this.world.enemyTower(this.side, this.x, this.y);
     let nearest = null,
       nd = 1e9,
       fx = 0,
       fy = 0,
       enemyKing = null;
     for (const u of [...this.world.units]) {
-      if (u.side === this.side || u.dead || !u.landed || u.stealth || u.cfg.obstacle) continue;
-      if (u.type === 'king') enemyKing = u;
+      if (this.world.isAlly(u.side, this.side) || u.dead || !u.landed || u.stealth || u.cfg.obstacle) continue;
+      if (u.type === 'king' && (!enemyKing || distance(this.x, this.y, u.x, u.y) < distance(this.x, this.y, enemyKing.x, enemyKing.y))) enemyKing = u;
       const dx = this.x - u.x,
         dy = this.y - u.y,
         d = Math.hypot(dx, dy) || 1;
@@ -808,7 +810,7 @@ export class Unit {
     }
     if (!this.shield) {
       for (const r of this.world.units) {
-        if (r.side !== this.side || r.type !== 'rook' || r.dead || r.heldBy) continue;
+        if (!this.world.isAlly(r.side, this.side) || r.type !== 'rook' || r.dead || r.heldBy) continue;
         if (distance(this.x, this.y, r.x, r.y) <= CELL * 3.2) {
           this.takeRook(r);
           break;
@@ -906,7 +908,7 @@ export class Unit {
     this.effect('kingAttack', { sx, sy, a });
     const R = this.cfg.range * 1.15;
     for (const u of [...this.world.units]) {
-      if (u.side === this.side || u.dead || !u.landed || u.stealth || u.cfg.obstacle) continue;
+      if (this.world.isAlly(u.side, this.side) || u.dead || !u.landed || u.stealth || u.cfg.obstacle) continue;
       const d = distance(this.x, this.y, u.x, u.y);
       if (d > R) continue;
       const ang = Math.abs(wrapAngle(Math.atan2(u.y - this.y, u.x - this.x) - a));
@@ -1043,7 +1045,7 @@ export class Unit {
         let tg = null;
         if (e && e.d <= this.cfg.range) tg = e;
         else if (!e) {
-          const et = this.world.towers.find((tw) => tw.side !== this.side);
+          const et = this.world.enemyTower(this.side, this.x, this.y);
           if (et) {
             const dd = distance(this.x, this.y, et.x, et.y);
             if (dd <= this.cfg.range + TOWER.radius) tg = { kind: 'tower', o: et, d: dd };
@@ -1066,7 +1068,7 @@ export class Unit {
       let want = this.heading;
       if (e) want = Math.atan2(e.o.y - this.y, e.o.x - this.x);
       else {
-        const et = this.world.towers.find((tw) => tw.side !== this.side);
+        const et = this.world.enemyTower(this.side, this.x, this.y);
         if (et) want = Math.atan2(et.y - this.y, et.x - this.x);
       }
       const da = wrapAngle(want - this.heading);
@@ -1136,10 +1138,10 @@ export class Unit {
       this.stompCd = this.cfg.stompCd;
       this.effect('stomp', { r: this.cfg.stompRange });
       for (const u of [...this.world.units]) {
-        if (u.side !== this.side && !u.dead && u.landed && !u.cfg.obstacle && distance(this.x, this.y, u.x, u.y) <= this.cfg.stompRange)
+        if (this.world.isEnemy(u.side, this.side) && !u.dead && u.landed && !u.cfg.obstacle && distance(this.x, this.y, u.x, u.y) <= this.cfg.stompRange)
           u.hurt(this.cfg.stompDmg, false, false, this);
       }
-      const tower = this.world.towers.find((tw) => tw.side !== this.side);
+      const tower = this.world.enemyTower(this.side, this.x, this.y);
       if (tower && distance(this.x, this.y, tower.x, tower.y) <= this.cfg.stompRange + TOWER.radius)
         tower.hurt(this.cfg.stompDmg);
     }
@@ -1246,7 +1248,8 @@ export class Unit {
     this.y += h.y * step;
     this.moving = true;
     const collision = this.world.units.some((u) => u !== this && !u.dead && u.landed && distance(this.x, this.y, u.x, u.y) < CELL * 0.46);
-    const tower = this.world.towers.find((tw) => tw.side !== this.side && distance(this.x, this.y, tw.x, tw.y) < TOWER.radius + CELL * 0.4);
+    const towerTarget = this.world.enemyTower(this.side, this.x, this.y);
+    const tower = towerTarget && distance(this.x, this.y, towerTarget.x, towerTarget.y) < TOWER.radius + CELL * 0.4;
     const m = CELL * 0.4;
     if (collision || tower || this.x <= BX + m || this.x >= BX + BW - m || this.y <= BY + m || this.y >= BY + BH - m)
       this.die();
@@ -1393,19 +1396,21 @@ export class Unit {
     this.effect('spin', { r: RR });
     const dmg = this.cfg.circleDmg;
     for (const u of [...this.world.units]) {
-      if (u.side === this.side || u.dead || !u.landed || u.stealth || u.cfg.obstacle) continue;
+      if (this.world.isAlly(u.side, this.side) || u.dead || !u.landed || u.stealth || u.cfg.obstacle) continue;
       if (distance(this.x, this.y, u.x, u.y) <= RR) {
         u.hurt(u.type === 'king' ? dmg * (this.cfg.kingMul || 1) : dmg, false, false, this);
       }
     }
-    const et = this.world.towers.find((tw) => tw.side !== this.side);
+    const et = this.world.enemyTower(this.side, this.x, this.y);
     if (et && distance(this.x, this.y, et.x, et.y) <= RR + TOWER.radius) {
       et.hurt(dmg * (this.cfg.towerMul || 1));
     }
   }
   samuraiAI(t, dt) {
-    const mid = BY + BH / 2;
-    if (!this.sCrossed && (this.side === 'white' ? this.y <= mid : this.y >= mid)) {
+    const centerX = BX + BW / 2;
+    const centerY = BY + BH / 2;
+    const forward = this.world.forward(this.side);
+    if (!this.sCrossed && (this.x - centerX) * forward.x + (this.y - centerY) * forward.y >= 0) {
       this.sCrossed = true;
       this.note('Свобода!');
     }
@@ -1417,8 +1422,7 @@ export class Unit {
         }
         return;
       }
-      const dir = this.side === 'white' ? -1 : 1;
-      const [mx, my] = this.separate(0, dir);
+      const [mx, my] = this.separate(forward.x, forward.y);
       this.x += (mx * this.cfg.speed * dt) / 1000;
       this.y += (my * this.cfg.speed * dt) / 1000;
       this.moving = true;
@@ -1582,14 +1586,14 @@ export class Unit {
     p.left -= step;
     this.moving = true;
     for (const u of [...this.world.units]) {
-      if (u.side === this.side || u.dead || !u.landed || u.stealth || u.cfg.obstacle || p.hit.has(u)) continue;
+      if (this.world.isAlly(u.side, this.side) || u.dead || !u.landed || u.stealth || u.cfg.obstacle || p.hit.has(u)) continue;
       if (distance(this.x, this.y, u.x, u.y) <= CELL * 0.8) {
         p.hit.add(u);
         u.hurt(this.cfg.pierceDmg, true, false, this);
         this.world.emit('slash', u.x, u.y, { look: this.look, big: true });
       }
     }
-    const et = this.world.towers.find((tw) => tw.side !== this.side);
+    const et = this.world.enemyTower(this.side, this.x, this.y);
     if (et && !p.hit.has(et) && distance(this.x, this.y, et.x, et.y) <= CELL * 0.9 + TOWER.radius) {
       p.hit.add(et);
       et.hurt(this.cfg.pierceDmg);
