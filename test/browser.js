@@ -124,7 +124,7 @@ try {
     release = resolve;
   });
   await b.page.route(
-    '**/bootstrap.js',
+    '**/bootstrap.bundle.js',
     async (route) => {
       await gate;
       await route.continue();
