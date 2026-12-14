@@ -39,6 +39,9 @@ export class Online {
     this.error = '';
     this.denial = null;
     this.leaving = false;
+    this.drawOffer = false;
+    this.drawReply = null;
+    this.drawNotice = null;
     this.retry = 0;
     this.started = Date.now();
     this.lastOnline = this.started;
@@ -144,6 +147,10 @@ export class Online {
       this.status = 'matched';
       if (this.leaving) this.leave();
       else if (this.attached) this.ready();
+    } else if (message.type === 'drawOffer') {
+      this.drawNotice = message;
+    } else if (message.type === 'drawReply') {
+      this.drawReply = message;
     } else if (message.type === 'denied') {
       this.denial = message.code;
     } else if (message.type === 'state' && message.id === this.info?.id) {
@@ -166,6 +173,16 @@ export class Online {
   play(action) {
     if (this.status !== 'matched' || this.leaving) return;
     this.send({ type: 'play', id: this.info.id, ...action });
+  }
+
+  offerDraw() {
+    if (this.status === 'matched') this.send({ type: 'drawOffer', id: this.info.id });
+  }
+
+  replyDraw(accept) {
+    if (this.status !== 'matched') return;
+    this.drawNotice = null;
+    this.send({ type: 'drawReply', id: this.info.id, accept });
   }
 
   leave() {

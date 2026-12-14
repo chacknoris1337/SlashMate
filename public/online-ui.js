@@ -124,7 +124,7 @@ export function searchPanel(scene, net, mode, cancel) {
 }
 
 // In a live game opening settings or the surrender prompt does not freeze the other player.
-export function matchPanel(scene, kind, onMenu, onConfirm, onBack) {
+export function matchPanel(scene, kind, onMenu, onConfirm, onBack, onAccept, onDecline) {
   const { root, text, button } = panel(scene, 670, 292);
   const titles = {
     confirm: 'Сдаться?',
@@ -134,12 +134,16 @@ export function matchPanel(scene, kind, onMenu, onConfirm, onBack) {
     loading: 'Подготовка матча',
     leaving: 'Завершаем матч',
     cancelled: 'Матч отменён',
+    drawOffer: 'Предложение ничьей',
   };
   text(-78, titles[kind], 36, gold, true);
   const message = text(-5, '', 22, '#e4ebfa');
   if (kind === 'confirm') {
     button(-135, 82, 'Продолжить', onBack);
     button(135, 82, 'Сдаться', onConfirm, true);
+  } else if (kind === 'drawOffer') {
+    button(-135, 82, 'Отклонить', onDecline, true);
+    button(135, 82, 'Принять', onAccept);
   } else if (kind === 'error' || kind === 'cancelled') button(0, 82, 'В меню', onMenu);
   else if (kind === 'waiting' || kind === 'loading' || kind === 'recovering') button(0, 82, 'Выйти', onBack);
   return { kind, root, message };

@@ -123,6 +123,8 @@ export class Arena {
     if (!p.match) return;
     if (message.type === 'ready' && message.id === p.match.id) p.match.ready(p, now);
     if (message.type === 'play') p.match.input(p, message, now);
+    if (message.type === 'drawOffer' && message.id === p.match.id) p.match.offerDraw(p, now);
+    if (message.type === 'drawReply' && message.id === p.match.id) p.match.replyDraw(p, message.accept === true, now);
   }
 
   pair(now) {

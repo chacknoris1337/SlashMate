@@ -269,6 +269,17 @@ test('a destroyed tower releases a king; only the king ends the match', () => {
   assert.equal(b.now, 0);
 });
 
+test('kings dying in the same simulation moment produce a draw', () => {
+  const b = make(['pawn', 'bishop', 'queen']);
+  const whiteKing = b.addUnit(cellX(2), cellY(6), 'white', 'king');
+  const blackKing = b.addUnit(cellX(2), cellY(1), 'black', 'king');
+  whiteKing.hurt(whiteKing.hp, false, false, { type: 'pawn', side: 'black' });
+  assert.equal(b.winner, 'black');
+  blackKing.hurt(blackKing.hp, false, false, { type: 'pawn', side: 'white' });
+  assert.equal(b.winner, null);
+  assert.equal(b.draw, true);
+});
+
 test('all cards, both mastery variants and all modes run without a browser', () => {
   for (const mode of Object.keys(MODES)) {
     for (let i = 0; i < ALL.length; i += 3) {

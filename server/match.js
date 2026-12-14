@@ -73,6 +73,25 @@ export class Match {
     this.publish(now);
   }
 
+  offerDraw(p, now) {
+    if (this.phase !== 'playing' || this.missing || this.drawOffer) {
+      p.send({ type: 'drawReply', accepted: false, code: 'unavailable' });
+      return;
+    }
+    const opponent = this.seats.find((seat) => seat !== p);
+    this.drawOffer = p.side;
+    opponent.send({ type: 'drawOffer', from: p.side });
+  }
+
+  replyDraw(p, accept, now) {
+    if (!this.drawOffer || this.drawOffer === p.side || this.phase !== 'playing') return;
+    const requester = this.seats.find((seat) => seat.side === this.drawOffer);
+    if (accept) return this.finish(null, 'draw', now);
+    requester?.send({ type: 'drawReply', accepted: false });
+    p.send({ type: 'drawReply', accepted: false });
+    this.drawOffer = null;
+  }
+
   input(p, message, now) {
     if (message.id !== this.id || this.phase !== 'playing' || this.missing) {
       p.send({ type: 'denied', code: 'inactive' });
@@ -106,7 +125,7 @@ export class Match {
         if (this.countdown === 0) this.phase = 'playing';
       } else {
         this.battle.step(STEP);
-        if (this.battle.winner) return this.finish(this.battle.winner, 'king', now);
+        if (this.battle.winner || this.battle.draw) return this.finish(this.battle.winner, this.battle.draw ? 'draw' : 'king', now);
       }
     }
     if (now - this.lastSent >= 2 * STEP) this.publish(now);
@@ -156,9 +175,10 @@ export class Match {
         id: this.id,
         winner,
         reason,
+        drawKind: reason === 'draw' && this.battle.draw ? 'kings' : null,
         score,
         killer: this.battle.killer,
-        reward: winner ? payout(winner === p.side, score.points) : null,
+        reward: winner ? payout(winner === p.side, score.points) : reason === 'draw' ? { delta: 0, gain: 0, eloB: 0, tokB: 0 } : null,
         state: this.state(p, now),
       };
       p.match = null;

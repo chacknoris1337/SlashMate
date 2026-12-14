@@ -11,7 +11,13 @@ test('Yandex Games archive has a single root index and platform SDK bootstrap', 
   assert.match(html, /https:\/\/yandex\.ru\/games\/sdk\/v2/);
   assert.match(html, /window\.SLASHMATE_WS_URL = "";/);
   assert.match(html, /window\.SLASHMATE_API_URL = "";/);
-  assert.match(html, /window\.SLASHMATE_GAMEPUSH = \{"projectId":"","publicToken":"","pvpTemplate":"slashmate_pvp","clanTemplate":"slashmate_clan"\};/);
+  const gamePush = html.match(/window\.SLASHMATE_GAMEPUSH = (\{[^;]+\});/);
+  assert.ok(gamePush, 'GamePush project configuration is embedded in the platform export');
+  const gamePushConfig = JSON.parse(gamePush[1]);
+  assert.equal(gamePushConfig.projectId, '35078');
+  assert.ok(gamePushConfig.publicToken, 'the configured public token is present without exposing its value');
+  assert.equal(gamePushConfig.pvpTemplate, 'slashmate_pvp');
+  assert.equal(gamePushConfig.clanTemplate, 'slashmate_clan');
   assert.match(html, /LoadingAPI/);
   assert.match(html, /GameplayAPI/);
   assert.match(html, /slashmate_cloud_save_v1/);

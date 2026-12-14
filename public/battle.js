@@ -82,6 +82,8 @@ export class Battle {
     this.playSequence = 0;
     this.tasks = [];
     this.winner = null;
+    this.draw = false;
+    this.kingDeaths = {};
     this.killer = null;
     if (mode === 'duck') {
       this.duck = this.addUnit(BX + BW / 2, BY + BH / 2 + CELL * 0.2, 'neutral', 'duck');
@@ -118,7 +120,7 @@ export class Battle {
   // Only the connection owner supplies `side`. Never accept stats/energy/targets from a client.
   play(side, { rev, slot, card, c, r }) {
     const p = this.players[side];
-    if (this.winner || !p) return 'inactive';
+    if (this.winner || this.draw || !p) return 'inactive';
     if (!Number.isInteger(slot) || slot < 0 || slot >= p.hand.length || rev !== p.rev || card !== p.hand[slot])
       return 'hand';
     if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || c >= COLS || r < 0 || r >= ROWS) return 'bounds';
@@ -177,11 +179,15 @@ export class Battle {
       fallDir,
       deathDamage: round(u.deathDamage || 0),
     });
-    if (this.winner || u.cfg.obstacle || u.type === 'sapling') return;
+    if (u.cfg.obstacle || u.type === 'sapling') return;
     const enemy = other(u.side),
       src = u.lastSrc;
     if (u.type === 'king') {
-      this.winner = enemy;
+      this.kingDeaths[u.side] = this.now;
+      if (this.kingDeaths[enemy] !== undefined && this.kingDeaths[enemy] === this.now) {
+        this.winner = null;
+        this.draw = true;
+      } else this.winner = enemy;
       this.killer = {
         name: src?.label || TYPES[src?.type]?.name || 'неизвестная сила',
         type: src?.type,
@@ -189,6 +195,7 @@ export class Battle {
       };
       return;
     }
+    if (this.winner || this.draw) return;
     this.players[u.side].score.lost++;
     const score = this.players[enemy].score;
     score.killed++;
@@ -398,14 +405,13 @@ export class Battle {
     }
   }
   step(dt) {
-    if (this.winner) return;
+    if (this.winner || this.draw) return;
     this.now += dt;
     const pending = this.tasks;
     this.tasks = [];
     for (const t of pending) {
       if (t.at > this.now) this.tasks.push(t);
       else t.fn();
-      if (this.winner) return;
     }
     for (const player of Object.values(this.players)) {
       player.progress += dt * player.energy;
@@ -415,10 +421,7 @@ export class Battle {
       }
     }
     this.duckUpdate(dt);
-    for (const u of [...this.units]) {
-      u.update(dt);
-      if (this.winner) return;
-    }
+    for (const u of [...this.units]) u.update(dt);
     this.updateZones(dt);
     this.updateBullets(dt);
   }

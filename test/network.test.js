@@ -60,6 +60,25 @@ async function pair(url, a, b) {
   return { white, black, id: m.id, mode: m.mode, blackTicket: n.ticket };
 }
 
+test('draw offers can be declined or accepted without changing ELO', async (t) => {
+  const url = await server(t);
+  const { white, black, id } = await pair(url, join(), join());
+  await white.read('state', playing);
+  white.send({ type: 'drawOffer', id });
+  assert.equal((await black.read('drawOffer')).from, 'white');
+  black.send({ type: 'drawReply', id, accept: false });
+  assert.equal((await white.read('drawReply')).accepted, false);
+  assert.equal((await black.read('drawReply')).accepted, false);
+  white.send({ type: 'drawOffer', id });
+  await black.read('drawOffer');
+  black.send({ type: 'drawReply', id, accept: true });
+  const [a, b] = await Promise.all([white.read('result'), black.read('result')]);
+  assert.equal(a.reason, 'draw');
+  assert.equal(a.winner, null);
+  assert.deepEqual(a.reward, { delta: 0, gain: 0, eloB: 0, tokB: 0 });
+  assert.deepEqual(b.reward, a.reward);
+});
+
 test('Node host serves the web app and standalone HTML beside the WebSocket queue', async (t) => {
   const url = await server(t);
   const home = await (await fetch(url)).text();
