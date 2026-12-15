@@ -80,6 +80,7 @@ export class Arena {
       if (message.type !== 'join' || !validDeck(message)) return this.reject(peer, 'deck', now);
       const clanBattle = message.queue === 'clan';
       const format = ['ffa4', 'teams4'].includes(message.format) && !clanBattle ? message.format : 'duel';
+      if (message.mode === 'strategy' && format !== 'duel') return this.reject(peer, 'mode', now);
       let clan = null;
       if (clanBattle) {
         clan = this.clans.membership(message.playerId);

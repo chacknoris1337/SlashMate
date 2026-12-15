@@ -1,4 +1,4 @@
-import { CELL, BX, BY, BW, BH, TOWER, THREAT, clamp, between, distance } from './rules.js';
+import { CELL, TOWER, THREAT, clamp, between, distance } from './rules.js';
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 function wallInfo(w, x, y) {
@@ -167,8 +167,8 @@ export class Unit {
         d = Math.hypot(dx, dy) || 1,
         m = CELL * 0.4;
       this.moveTo(
-        clamp(this.x + (dx / d) * CELL * 1.55, BX + m, BX + BW - m),
-        clamp(this.y + (dy / d) * CELL * 1.55, BY + m, BY + BH - m),
+        clamp(this.x + (dx / d) * CELL * 1.55, this.world.bx + m, this.world.bx + this.world.bw - m),
+        clamp(this.y + (dy / d) * CELL * 1.55, this.world.by + m, this.world.by + this.world.bh - m),
         260,
       );
       this.evadeT = 300;
@@ -194,8 +194,8 @@ export class Unit {
         m = CELL * 0.4;
 
       this.moveTo(
-        clamp(this.x + (ux / ud) * CELL * 0.9, BX + m, BX + BW - m),
-        clamp(this.y + (uy / ud) * CELL * 0.9, BY + m, BY + BH - m),
+        clamp(this.x + (ux / ud) * CELL * 0.9, this.world.bx + m, this.world.bx + this.world.bw - m),
+        clamp(this.y + (uy / ud) * CELL * 0.9, this.world.by + m, this.world.by + this.world.bh - m),
         260,
       );
       this.note('Уворот!');
@@ -320,8 +320,8 @@ export class Unit {
   }
   clampToBoard() {
     const m = CELL * 0.4;
-    this.x = clamp(this.x, BX + m, BX + BW - m);
-    this.y = clamp(this.y, BY + m, BY + BH - m);
+    this.x = clamp(this.x, this.world.bx + m, this.world.bx + this.world.bw - m);
+    this.y = clamp(this.y, this.world.by + m, this.world.by + this.world.bh - m);
   }
 
   moveTo(x, y, ms, accelerate = false) {
@@ -429,8 +429,8 @@ export class Unit {
     this.jumpDur = this.cfg.jumpDur || (dmg ? 640 : 540);
     this.jx0 = this.x;
     this.jy0 = this.y;
-    this.jtx = clamp(tx, BX + CELL * 0.4, BX + BW - CELL * 0.4);
-    this.jty = clamp(ty, BY + CELL * 0.4, BY + BH - CELL * 0.4);
+    this.jtx = clamp(tx, this.world.bx + CELL * 0.4, this.world.bx + this.world.bw - CELL * 0.4);
+    this.jty = clamp(ty, this.world.by + CELL * 0.4, this.world.by + this.world.bh - CELL * 0.4);
     this.jdmg = dmg;
     this.jtarget = target || null;
     this.setLook(tx >= this.x ? 1 : -1);
@@ -440,8 +440,8 @@ export class Unit {
     this.jumpT += dt;
     const t = Math.min(1, this.jumpT / this.jumpDur);
     if (this.jtarget && !this.jtarget.dead) {
-      this.jtx = clamp(this.jtarget.x, BX + CELL * 0.4, BX + BW - CELL * 0.4);
-      this.jty = clamp(this.jtarget.y, BY + CELL * 0.4, BY + BH - CELL * 0.4);
+      this.jtx = clamp(this.jtarget.x, this.world.bx + CELL * 0.4, this.world.bx + this.world.bw - CELL * 0.4);
+      this.jty = clamp(this.jtarget.y, this.world.by + CELL * 0.4, this.world.by + this.world.bh - CELL * 0.4);
     }
     this.x = lerp(this.jx0, this.jtx, t);
     this.y = lerp(this.jy0, this.jty, t);
@@ -630,6 +630,17 @@ export class Unit {
       }
     }
     if (this.cfg.ai !== 'archer' && !this.cfg.flying) this.wallLogic(dt);
+    if (this.world.mode === 'strategy' && this.order && this.cfg.speed > 0) {
+      const d = distance(this.x, this.y, this.order.x, this.order.y);
+      const nearbyEnemy = this.enemy();
+      if (nearbyEnemy && nearbyEnemy.d <= Math.max(CELL * 1.4, this.cfg.range * 0.55)) this.order = null;
+      else if (d <= CELL * 0.55) this.order = null;
+      else {
+        this.advance({ o: this.order }, dt, this.cfg.speed);
+        this.clampToBoard();
+        return;
+      }
+    }
     if (this.heldBy) {
       this.moving = true;
       this.clampToBoard();
@@ -692,7 +703,7 @@ export class Unit {
       et = this.world.enemyTower(this.side, this.x, this.y);
     if (!this.wp || this.kThink <= 0) {
       this.kThink = between(1200, 2200);
-      this.wp = { x: between(BX + m, BX + BW - m), y: between(BY + m, BY + BH - m) };
+      this.wp = { x: between(this.world.bx + m, this.world.bx + this.world.bw - m), y: between(this.world.by + m, this.world.by + this.world.bh - m) };
     }
     let tx = this.wp.x,
       ty = this.wp.y;
@@ -705,8 +716,8 @@ export class Unit {
       d = Math.hypot(dx, dy) || 1;
     if (e && e.d < CELL * 0.6 && this.ignoreT <= 0) {
       this.wp = {
-        x: clamp(this.x + (dx / d) * CELL * 4, BX + m, BX + BW - m),
-        y: clamp(this.y + (dy / d) * CELL * 4, BY + m, BY + BH - m),
+        x: clamp(this.x + (dx / d) * CELL * 4, this.world.bx + m, this.world.bx + this.world.bw - m),
+        y: clamp(this.y + (dy / d) * CELL * 4, this.world.by + m, this.world.by + this.world.bh - m),
       };
       this.ignoreT = 900;
       this.kThink = 1500;
@@ -829,8 +840,8 @@ export class Unit {
       gx = nearest.x - this.x;
       gy = nearest.y - this.y;
     } else {
-      gx = BX + BW / 2 - this.x;
-      gy = BY + BH / 2 - this.y;
+      gx = this.world.bx + this.world.bw / 2 - this.x;
+      gy = this.world.by + this.world.bh / 2 - this.y;
     }
     goalDist = Math.hypot(gx, gy) || 1;
     gx /= goalDist;
@@ -1001,11 +1012,11 @@ export class Unit {
         if (t.d < CELL * 1.8) this.flanking = false;
         else {
           let px = t.o.x + this.flank * CELL * 3.4;
-          if (px < BX + CELL * 0.5 || px > BX + BW - CELL * 0.5) {
+          if (px < this.world.bx + CELL * 0.5 || px > this.world.bx + this.world.bw - CELL * 0.5) {
             this.flank *= -1;
             px = t.o.x + this.flank * CELL * 3.4;
           }
-          tx = clamp(px, BX + CELL * 0.5, BX + BW - CELL * 0.5);
+          tx = clamp(px, this.world.bx + CELL * 0.5, this.world.bx + this.world.bw - CELL * 0.5);
           ty = t.o.y;
           amp = 0.3;
           spd *= 1.15;
@@ -1198,8 +1209,8 @@ export class Unit {
     if (this.teleportCd <= 0 && t.kind === 'unit' && t.d > this.cfg.range * 1.5 && t.d <= this.cfg.teleportRange) {
       const dx = this.x - t.o.x, dy = this.y - t.o.y, d = Math.hypot(dx, dy) || 1;
       const fromX = this.x, fromY = this.y, m = CELL * 0.5;
-      this.x = clamp(t.o.x + dx / d * CELL * 0.9, BX + m, BX + BW - m);
-      this.y = clamp(t.o.y + dy / d * CELL * 0.9, BY + m, BY + BH - m);
+      this.x = clamp(t.o.x + dx / d * CELL * 0.9, this.world.bx + m, this.world.bx + this.world.bw - m);
+      this.y = clamp(t.o.y + dy / d * CELL * 0.9, this.world.by + m, this.world.by + this.world.bh - m);
       this.teleportCd = this.cfg.teleportCd;
       this.effect('teleport', { fromX, fromY });
       this.note('Телепорт!');
@@ -1251,7 +1262,7 @@ export class Unit {
     const towerTarget = this.world.enemyTower(this.side, this.x, this.y);
     const tower = towerTarget && distance(this.x, this.y, towerTarget.x, towerTarget.y) < TOWER.radius + CELL * 0.4;
     const m = CELL * 0.4;
-    if (collision || tower || this.x <= BX + m || this.x >= BX + BW - m || this.y <= BY + m || this.y >= BY + BH - m)
+    if (collision || tower || this.x <= this.world.bx + m || this.x >= this.world.bx + this.world.bw - m || this.y <= this.world.by + m || this.y >= this.world.by + this.world.bh - m)
       this.die();
   }
   bishopAI(t, dt) {
@@ -1290,8 +1301,8 @@ export class Unit {
       this.ramWait = this.cfg.cd;
       this.chargeSpeed = 0;
       const m = CELL * 0.4,
-        nx = clamp(this.x - (dx / d) * CELL * 0.9, BX + m, BX + BW - m),
-        ny = clamp(this.y - (dy / d) * CELL * 0.9, BY + m, BY + BH - m);
+        nx = clamp(this.x - (dx / d) * CELL * 0.9, this.world.bx + m, this.world.bx + this.world.bw - m),
+        ny = clamp(this.y - (dy / d) * CELL * 0.9, this.world.by + m, this.world.by + this.world.bh - m);
       this.moveTo(nx, ny, 260);
     }
   }
@@ -1327,11 +1338,11 @@ export class Unit {
   }
   flankMove(t, dt, speed) {
     let px = t.o.x + this.flank * CELL * 3.2;
-    if (px < BX + CELL * 0.5 || px > BX + BW - CELL * 0.5) {
+    if (px < this.world.bx + CELL * 0.5 || px > this.world.bx + this.world.bw - CELL * 0.5) {
       this.flank *= -1;
       px = t.o.x + this.flank * CELL * 3.2;
     }
-    px = clamp(px, BX + CELL * 0.5, BX + BW - CELL * 0.5);
+    px = clamp(px, this.world.bx + CELL * 0.5, this.world.bx + this.world.bw - CELL * 0.5);
     const dx = px - this.x,
       dy = t.o.y - this.y,
       d = Math.hypot(dx, dy) || 1;
@@ -1407,8 +1418,8 @@ export class Unit {
     }
   }
   samuraiAI(t, dt) {
-    const centerX = BX + BW / 2;
-    const centerY = BY + BH / 2;
+    const centerX = this.world.bx + this.world.bw / 2;
+    const centerY = this.world.by + this.world.bh / 2;
     const forward = this.world.forward(this.side);
     if (!this.sCrossed && (this.x - centerX) * forward.x + (this.y - centerY) * forward.y >= 0) {
       this.sCrossed = true;
@@ -1441,8 +1452,8 @@ export class Unit {
       uy = o.y - this.y,
       ud = Math.hypot(ux, uy) || 1,
       m = CELL * 0.4;
-    const kx = clamp(o.x + (ux / ud) * dist, BX + m, BX + BW - m),
-      ky = clamp(o.y + (uy / ud) * dist, BY + m, BY + BH - m);
+    const kx = clamp(o.x + (ux / ud) * dist, this.world.bx + m, this.world.bx + this.world.bw - m),
+      ky = clamp(o.y + (uy / ud) * dist, this.world.by + m, this.world.by + this.world.bh - m);
     o.moveTo(kx, ky, 280);
     o.frozenT = Math.max(o.frozenT, 450);
   }
@@ -1474,8 +1485,8 @@ export class Unit {
       this.ramWait = this.cfg.cd;
       this.chargeSpeed = 0;
       const bm = CELL * 0.4,
-        nx = clamp(this.x - (dx / d) * CELL * 0.7, BX + bm, BX + BW - bm),
-        ny = clamp(this.y - (dy / d) * CELL * 0.7, BY + bm, BY + BH - bm);
+        nx = clamp(this.x - (dx / d) * CELL * 0.7, this.world.bx + bm, this.world.bx + this.world.bw - bm),
+        ny = clamp(this.y - (dy / d) * CELL * 0.7, this.world.by + bm, this.world.by + this.world.bh - bm);
       this.moveTo(nx, ny, 240);
     }
   }
@@ -1500,8 +1511,8 @@ export class Unit {
     for (let k = 0; k < 10; k++) {
       const a = Math.random() * Math.PI * 2,
         m = CELL * 0.4;
-      const nx = clamp(this.x + Math.cos(a) * CELL * 1.1, BX + m, BX + BW - m),
-        ny = clamp(this.y + Math.sin(a) * CELL * 1.1, BY + m, BY + BH - m);
+      const nx = clamp(this.x + Math.cos(a) * CELL * 1.1, this.world.bx + m, this.world.bx + this.world.bw - m),
+        ny = clamp(this.y + Math.sin(a) * CELL * 1.1, this.world.by + m, this.world.by + this.world.bh - m);
       if (
         this.world.units.some(
           (u) => !u.dead && u.landed && !u.cfg.obstacle && distance(u.x, u.y, nx, ny) < CELL * 0.6,
@@ -1541,8 +1552,8 @@ export class Unit {
           d = Math.hypot(dx, dy) || 1,
           run = Math.min(d - CELL * 1.6, CELL * 7),
           m = CELL * 0.5;
-        const nx = clamp(this.x + (dx / d) * run, BX + m, BX + BW - m),
-          ny = clamp(this.y + (dy / d) * run, BY + m, BY + BH - m);
+        const nx = clamp(this.x + (dx / d) * run, this.world.bx + m, this.world.bx + this.world.bw - m),
+          ny = clamp(this.y + (dy / d) * run, this.world.by + m, this.world.by + this.world.bh - m);
         this.hookLine(nx, ny);
         this.note('Рывок крюком!');
         this.moveTo(nx, ny, 280, true);
@@ -1599,7 +1610,7 @@ export class Unit {
       et.hurt(this.cfg.pierceDmg);
     }
     const m = CELL * 0.4;
-    if (p.left <= 0 || this.x <= BX + m || this.x >= BX + BW - m || this.y <= BY + m || this.y >= BY + BH - m) {
+    if (p.left <= 0 || this.x <= this.world.bx + m || this.x >= this.world.bx + this.world.bw - m || this.y <= this.world.by + m || this.y >= this.world.by + this.world.bh - m) {
       this.pierce = null;
       this.pierceCd = this.cfg.pierceCd;
     }

@@ -34,12 +34,15 @@ export class Effects extends Phaser.Scene {
     this.fogCells = [];
     this.fogFormat = format;
     this.fogSide = side;
-    const rows = format === 'duel' ? ROWS / 2 : ROWS;
-    for (let r = 0; r < rows; r++)
-      for (let c = 0; c < COLS; c++) {
-        const x = BX + c * CELL + CELL / 2,
-          y = BY + r * CELL + CELL / 2;
-        const rc = this.add.rectangle(x, y, CELL + 1, CELL + 1, 0x0b0f1a, 0.96).setDepth(47);
+    this.fogBoard = this.boardConfig || { cols: COLS, rows: ROWS, bx: BX, by: BY, cell: CELL };
+    const { cols, rows, bx, by, cell } = this.fogBoard;
+    const visibleRows = this.mode === 'strategy' ? rows : format === 'duel' ? rows / 2 : rows;
+    const startRow = this.mode === 'strategy' ? 0 : 0;
+    for (let r = startRow; r < visibleRows; r++)
+      for (let c = 0; c < cols; c++) {
+        const x = bx + c * cell + cell / 2,
+          y = by + r * cell + cell / 2;
+        const rc = this.add.rectangle(x, y, cell + 1, cell + 1, 0x0b0f1a, 0.96).setDepth(47);
         this.fogCells.push({ rc, x, y, a: 0.96 });
       }
     this.fogCache = { sources: [] };
@@ -48,14 +51,17 @@ export class Effects extends Phaser.Scene {
     const srcs = this.fogCache.sources,
       R = CELL * 3.5,
       k = Math.min(1, dt * 0.01),
-      cx = BX + BW / 2,
-      cy = BY + (ROWS * CELL) / 2,
-      home = this.fogFormat === 'duel' ? null : ({
-        nw: [BX + CELL * 1.1, BY + CELL * 1.1],
-        ne: [BX + BW - CELL * 1.1, BY + CELL * 1.1],
-        se: [BX + BW - CELL * 1.1, BY + ROWS * CELL - CELL * 1.1],
-        sw: [BX + CELL * 1.1, BY + ROWS * CELL - CELL * 1.1],
-      })[this.fogSide];
+      { cols, rows, bx, by, cell } = this.fogBoard,
+      cx = bx + (cols * cell) / 2,
+      cy = by + (rows * cell) / 2,
+      home = this.mode === 'strategy'
+        ? [cx, by + rows * cell - CELL * 1.1]
+        : this.fogFormat === 'duel' ? null : ({
+            nw: [bx + CELL * 1.1, by + CELL * 1.1],
+            ne: [bx + cols * cell - CELL * 1.1, by + CELL * 1.1],
+            se: [bx + cols * cell - CELL * 1.1, by + rows * cell - CELL * 1.1],
+            sw: [bx + CELL * 1.1, by + rows * cell - CELL * 1.1],
+          })[this.fogSide];
     for (const f of this.fogCells) {
       const ownTerritory = home && (f.x - cx) * (home[0] - cx) + (f.y - cy) * (home[1] - cy) >= 0;
       let vis = Boolean(ownTerritory);

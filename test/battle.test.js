@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Battle } from '../public/battle.js';
-import { ALL, MODES, TYPES, THREAT, CELL, cellX, cellY, MAX_MANA } from '../public/rules.js';
+import { ALL, MODES, TYPES, THREAT, CELL, BX, BY, cellX, cellY, MAX_MANA } from '../public/rules.js';
 
 test('combat pressure rises by cost tier and rarity is independent of mana price', () => {
   const deployableUnits = ALL
@@ -20,9 +20,9 @@ test('combat pressure rises by cost tier and rarity is independent of mana price
 
 const make = (deck, mode = 'standard', masters = []) =>
   new Battle({ mode, white: { deck, masters }, black: { deck, masters } });
-function play(b, side, card, c, r) {
+function play(b, side, card, c, r, squad = 0) {
   const p = b.players[side];
-  return b.play(side, { rev: p.rev, slot: p.hand.indexOf(card), card, c, r });
+  return b.play(side, { rev: p.rev, slot: p.hand.indexOf(card), card, c, r, squad });
 }
 function advance(b, ms) {
   for (let i = 0; i < ms; i += 40) b.step(40);
@@ -245,14 +245,14 @@ test('reserve and potions work on either half; freeze only traps figures present
 
 test('strategy fog removes remote pieces from the wire; ratings are private', () => {
   const b = make(['pawn', 'rook', 'queen'], 'strategy');
-  b.players.black.mana = MAX_MANA;
-  play(b, 'black', 'pawn', 0, 0);
-  assert.equal(b.frame('white').units.length, 0);
+  const zone = b.squadZone('black', 0);
+  play(b, 'black', 'pawn', Math.floor((zone.x - b.bx) / CELL), Math.floor((zone.y - b.by) / CELL), 0);
+  assert.equal(b.frame('white').units.filter((unit) => !unit.terrain).length, 0);
   assert.equal(b.frame('white').events.length, 0);
-  assert.equal(b.frame('black').units.length, 1);
+  assert.equal(b.frame('black').units.filter((unit) => !unit.terrain).length, 1);
   assert.equal(b.frame('black').events[0].kind, 'rating');
-  b.addUnit(cellX(1), cellY(2), 'white', 'bishop');
-  assert.equal(b.frame('white').units.length, 2);
+  b.addUnit(b.cellX(11), b.cellY(2), 'white', 'bishop');
+  assert.equal(b.frame('white').units.filter((unit) => !unit.terrain).length, 2);
 });
 
 test('a destroyed tower releases a king; only the king ends the match', () => {
@@ -287,9 +287,19 @@ test('all cards, both mastery variants and all modes run without a browser', () 
       const b = new Battle({ mode, white: { deck }, black: { deck, masters: deck } });
       const cards = mode === 'strategy' ? [...new Set(b.players.white.hand)] : deck;
       for (const [idx, card] of cards.entries()) {
-        if (mode !== 'strategy') b.players.white.mana = b.players.black.mana = MAX_MANA;
-        assert.equal(play(b, 'white', card, 3 + idx * 5, 6), null);
-        assert.equal(play(b, 'black', card, 3 + idx * 5, 3), null);
+        if (mode !== 'strategy') {
+          b.players.white.mana = b.players.black.mana = MAX_MANA;
+          assert.equal(play(b, 'white', card, 3 + idx * 5, 6), null);
+          assert.equal(play(b, 'black', card, 3 + idx * 5, 3), null);
+        } else {
+          const squad = idx % 2;
+          for (const side of ['white', 'black']) {
+            const zone = b.squadZone(side, squad),
+              c = Math.floor((zone.x - b.bx) / CELL) - (idx > 1 ? 1 : 0),
+              r = Math.floor((zone.y - b.by) / CELL);
+            assert.equal(play(b, side, card, c, r, squad), null);
+          }
+        }
       }
       advance(b, 12000);
       for (const side of ['white', 'black']) {

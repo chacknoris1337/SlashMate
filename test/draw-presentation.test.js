@@ -6,7 +6,7 @@ const gameSource = await readFile(new URL('../public/game.js', import.meta.url),
 const spriteSource = await readFile(new URL('../public/sprites.js', import.meta.url), 'utf8');
 
 test('the draw action is present in the shared match HUD, including solo games', () => {
-  const buttonAt = gameSource.indexOf("makeButton(this, 260, 24, 190, 40, 'Предложить ничью'");
+  const buttonAt = gameSource.indexOf("this.makeHudButton(260, 24, 190, 40, 'Предложить ничью'");
   assert.ok(buttonAt >= 0, 'the draw button is available from the match HUD');
   assert.match(gameSource.slice(buttonAt, buttonAt + 700), /this\.net\.offerDraw\(\)/);
   assert.match(gameSource.slice(buttonAt, buttonAt + 700), /this\.aiDrawDesire/);
