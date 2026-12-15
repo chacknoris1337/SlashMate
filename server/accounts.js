@@ -311,7 +311,7 @@ export class AccountStore {
       const white = this.accounts.get(whiteId);
       const black = this.accounts.get(blackId);
       if (!white || !black) return null;
-      const changed = newRatings(white.elo, black.elo, winner);
+      const changed = newRatings(white.elo, black.elo, winner, eloMultiplier(match.mode));
       white.elo = changed.white;
       black.elo = changed.black;
       white.wins += winner === 'white' ? 1 : 0;
@@ -343,7 +343,7 @@ export class AccountStore {
       );
       const ratings = new Map(selected.rows.map((row) => [String(row.id), Number(row.elo)]));
       if (!ratings.has(whiteId) || !ratings.has(blackId)) throw new AccountError('account-missing', 'Рейтинг аккаунта не найден.');
-      const updated = newRatings(ratings.get(whiteId), ratings.get(blackId), winner);
+      const updated = newRatings(ratings.get(whiteId), ratings.get(blackId), winner, eloMultiplier(match.mode));
       await client.query(
         `UPDATE slashmate_accounts SET elo = $2, wins = wins + $3, losses = losses + $4, draws = draws + $5 WHERE id = $1`,
         [whiteId, updated.white, winner === 'white' ? 1 : 0, winner === 'black' ? 1 : 0, winner === 'draw' ? 1 : 0],
@@ -384,12 +384,17 @@ function cleanSave(profile) {
   return values;
 }
 
-function newRatings(white, black, winner) {
+function eloMultiplier(mode) {
+  return mode === 'blitz' ? 1.5 : mode === 'strategy' ? 3 : 1;
+}
+
+function newRatings(white, black, winner, multiplier = 1) {
   const expectedWhite = 1 / (1 + 10 ** ((black - white) / 400));
   const scoreWhite = winner === 'white' ? 1 : winner === 'black' ? 0 : 0.5;
+  const factor = K_FACTOR * multiplier;
   return {
-    white: Math.max(0, Math.round(white + K_FACTOR * (scoreWhite - expectedWhite))),
-    black: Math.max(0, Math.round(black + K_FACTOR * ((1 - scoreWhite) - (1 - expectedWhite)))),
+    white: Math.max(0, Math.round(white + factor * (scoreWhite - expectedWhite))),
+    black: Math.max(0, Math.round(black + factor * ((1 - scoreWhite) - (1 - expectedWhite)))),
   };
 }
 

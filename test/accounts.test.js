@@ -58,7 +58,36 @@ test('ranked wins and draws update cloud ELO exactly once', async () => {
   }
 });
 
- test('account inputs and cookies are validated', async () => {
+ test('blitz and strategy multiply authoritative ranked ELO changes', async () => {
+  const store = new AccountStore({ memory: true });
+  try {
+    const white = await store.register(credential('ModeWhite'));
+    const black = await store.register(credential('ModeBlack'));
+    const match = (id, mode) => ({
+      id, mode, ranked: true,
+      seats: [{ side: 'white', accountId: white.account.id }, { side: 'black', accountId: black.account.id }],
+    });
+    const blitz = await store.recordRankedMatch(match('blitz-match', 'blitz'), 'white');
+    assert.equal(blitz[white.account.id], 424);
+    assert.equal(blitz[black.account.id], 376);
+    const strategyWhite = await store.register(credential('StrategyWhite'));
+    const strategyBlack = await store.register(credential('StrategyBlack'));
+    const strategyMatch = {
+      id: 'strategy-match', mode: 'strategy', ranked: true,
+      seats: [
+        { side: 'white', accountId: strategyWhite.account.id },
+        { side: 'black', accountId: strategyBlack.account.id },
+      ],
+    };
+    const strategy = await store.recordRankedMatch(strategyMatch, 'white');
+    assert.equal(strategy[strategyWhite.account.id], 448);
+    assert.equal(strategy[strategyBlack.account.id], 352);
+  } finally {
+    await store.close();
+  }
+});
+
+test('account inputs and cookies are validated', async () => {
   const store = new AccountStore({ memory: true });
   try {
     await assert.rejects(store.register({ username: 'x', password: 'short' }), (error) => error.code === 'username');

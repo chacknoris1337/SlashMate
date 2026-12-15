@@ -2064,31 +2064,31 @@ class Lobby extends Phaser.Scene {
     reg(magicText(this, W / 2, 44, 'Режимы игры', { fontSize: '42px' }).setOrigin(0.5), 101);
     Object.keys(MODES).forEach((k, i) => {
       const m = MODES[k],
-        x = W / 2 + (i % 2 ? 305 : -305),
-        y = 190 + Math.floor(i / 2) * 200,
+        x = W / 2 + (i % 2 ? 300 : -300),
+        y = 135 + Math.floor(i / 2) * 180,
         on = selectedMode === k;
       const card = reg(
         this.add
-          .rectangle(x, y, 590, 176, on ? 0x34436b : 0x1b2232)
+          .rectangle(x, y, 570, 150, on ? 0x34436b : 0x1b2232)
           .setStrokeStyle(5, on ? 0xffd166 : 0x3b4666)
           .setInteractive({ useHandCursor: true }),
         101,
       );
-      modeScene(this, (o) => reg(o, 102), k, x - 215, y, 28, true);
+      modeScene(this, (o) => reg(o, 102), k, x - 207, y, 24, true);
       reg(
         this.add
-          .text(x - 140, y - 58, m.name, { fontFamily: 'Georgia, serif', fontSize: '28px', color: m.color })
+          .text(x - 132, y - 44, m.name, { fontFamily: 'Georgia, serif', fontSize: '25px', color: m.color })
           .setOrigin(0, 0.5),
         102,
       );
       reg(
         this.add
-          .text(x - 140, y + 10, m.desc, { fontSize: '20px', color: '#d5dbe6', wordWrap: { width: 400 } })
+          .text(x - 132, y + 14, m.desc, { fontSize: '17px', color: '#d5dbe6', wordWrap: { width: 395 } })
           .setOrigin(0, 0.5),
         102,
       );
       if (on)
-        reg(this.add.text(x + 270, y - 70, '✔', { fontSize: '28px', color: '#7be39a' }).setOrigin(1, 0.5), 102);
+        reg(this.add.text(x + 258, y - 58, '✔', { fontSize: '24px', color: '#7be39a' }).setOrigin(1, 0.5), 102);
       card.on('pointerdown', () => {
         SFX.play('select');
         selectedMode = k;
@@ -2097,7 +2097,7 @@ class Lobby extends Phaser.Scene {
         this.show('play');
       });
     });
-    const cb = makeButton(this, W / 2, 600, 260, 54, 'Закрыть', () => this.closeModal(), { size: '24px' });
+    const cb = makeButton(this, W / 2, 692, 260, 50, 'Закрыть', () => this.closeModal(), { size: '23px' });
     reg(cb.box, 103);
     reg(cb.txt, 104);
   }
@@ -4164,9 +4164,11 @@ class Main extends SoloEffects {
     this.updateMomentum(frame);
     this.lastFrame = frame;
     this.worldView.sync(frame);
-    if (!prev || prev.mana !== frame.mana || prev.rev !== frame.rev) {
-      this.mana.setText('Очки: ' + frame.mana + '/' + MAX_MANA);
-      if (prev && prev.mana < frame.mana)
+    if (!prev || prev.mana !== frame.mana || prev.rev !== frame.rev || prev.time !== frame.time) {
+      this.mana.setText(this.mode === 'strategy' ? 'Призыв: без лимита' : 'Очки: ' + frame.mana + '/' + MAX_MANA);
+      this.manaFill.setVisible(this.mode !== 'strategy');
+      this.manaBg.setVisible(this.mode !== 'strategy');
+      if (prev && prev.mana < frame.mana && this.mode !== 'strategy')
         this.tweens.add({ targets: this.mana, scale: { from: 1.25, to: 1 }, duration: 240 });
       this.refresh();
     }
@@ -4427,11 +4429,12 @@ class Main extends SoloEffects {
 
   refresh() {
     if (!this.lastFrame) return;
-    const { hand, mana } = this.lastFrame;
+    const { hand, mana, cooldowns = {}, time = 0 } = this.lastFrame;
     this.cards.forEach((z, i) => {
       const type = hand[i],
         cfg = cardConfig(type, this.masters.includes(type)),
-        ok = mana >= cfg.cost,
+        remaining = Math.max(0, (cooldowns[type] || 0) - time),
+        ok = this.mode === 'strategy' ? remaining === 0 : mana >= cfg.cost,
         sel = this.selected === i;
       z.card.setFillStyle(sel ? 0x4a5a78 : 0x333a48);
       z.card.setStrokeStyle(cfg.master ? 6 : 4, sel ? 0x8fd3ff : cfg.master ? 0xb44cff : 0x59637a);
@@ -4440,11 +4443,15 @@ class Main extends SoloEffects {
         if (z.cur !== want) this.moveCard(z, want);
       }
       z.card.setAlpha(ok ? 1 : 0.55);
+      const blind = this.mode === 'blind';
       z.icon.setTexture('white_' + (cfg.sprite || spriteOf(type)));
+      z.icon.setVisible(!blind);
       fitIcon(z.icon, 70);
       z.icon.setAlpha(ok ? 1 : 0.45);
-      z.label.setText(cfg.name + ' • ' + cfg.cost);
-      z.label.setFontSize(Math.min(20, Math.floor(310 / (cfg.name.length + 4))) + 'px');
+      z.label.setText(blind ? String(cfg.cost) : remaining > 0 && this.mode === 'strategy'
+        ? `${cfg.name} • ${(remaining / 1000).toFixed(1)}с`
+        : cfg.name + ' • ' + cfg.cost);
+      z.label.setFontSize(blind ? '36px' : Math.min(20, Math.floor(310 / (cfg.name.length + 4))));
       z.label.setAlpha(ok ? 1 : 0.55);
     });
   }
@@ -4759,7 +4766,7 @@ class Main extends SoloEffects {
           ? result.reward
           : draw
             ? { delta: 0, gain: 0, eloB: 0, tokB: 0 }
-            : payout(won, result.score.points, !!this.challenger);
+            : payout(won, result.score.points, !!this.challenger, this.mode);
     elo = Math.max(0, elo + delta + eloB);
     saveElo(elo);
     if ((this.net || this.yandexMatch) && !cz && !repeated && window.YaGames) void submitYandexElo(elo);
@@ -4842,15 +4849,18 @@ class Main extends SoloEffects {
         : 'Противник убрал из колоды: ' + TYPES[aiChange.removed].name
       : null;
     const eloTxt = 'ELO: ' + oldElo + ' → ' + elo + '  (' + (real >= 0 ? '+' : '') + real + ')';
+    const killerOutcome = this.mode === 'strategy'
+      ? killer === 'Башня' ? 'Башня уничтожена' : 'Захвачены обе центральные точки'
+      : 'Короля убил: ' + killer;
     if (!won && !draw) {
       T(top, W / 2, H / 2 - 285, 'Поражение', '60px', '#ff8a8a', true);
-      T(top, W / 2, H / 2 - 230, this.yandexMatch ? 'Асинхронный матч Яндекс Игр' : this.net ? 'Сетевой матч · 1 на 1' : 'Ваш король пал', '24px', '#dfe5ee');
+      T(top, W / 2, H / 2 - 230, this.yandexMatch ? 'Асинхронный матч Яндекс Игр' : this.net ? 'Сетевой матч · 1 на 1' : this.mode === 'strategy' ? 'Ваша башня пала' : 'Ваш король пал', '24px', '#dfe5ee');
       if (killerKey && this.textures.exists(killerKey)) {
         const im = this.add.image(W / 2, H / 2 - 135, killerKey);
         im.setScale(110 / Math.max(im.width, im.height, 1));
         top.add(im);
       }
-      T(top, W / 2, H / 2 - 45, ended || 'Короля убил: ' + killer, '34px', '#ffd9a0', true);
+      T(top, W / 2, H / 2 - 45, ended || killerOutcome, '34px', '#ffd9a0', true);
       T(top, W / 2, H / 2 + 25, eloTxt, '38px', '#ff8a8a', true);
       T(
         top,
@@ -4884,7 +4894,7 @@ class Main extends SoloEffects {
     } else {
       T(top, W / 2, H / 2 - 290, draw ? 'Ничья' : 'Победа!', '58px', '#f7e7c6', true);
       const lines = [
-        [draw ? result.drawKind === 'kings' ? 'Оба короля погибли одновременно' : 'Матч завершён по соглашению игроков' : ended || 'Короля убил: ' + killer, '#ffd9a0'],
+        [draw ? result.drawKind === 'kings' ? 'Оба короля погибли одновременно' : 'Матч завершён по соглашению игроков' : ended || killerOutcome, '#ffd9a0'],
         ['Твои фигуры: погибло ' + st.lost, '#ff9f9f'],
         ['Убито вражеских фигур: ' + st.killed, '#9be3b0'],
         [eloTxt, '#7be39a'],

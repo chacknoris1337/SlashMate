@@ -118,9 +118,9 @@ test('one FIFO, cancellation, separate pairs, authoritative input, reconnect and
   const play = { type: 'play', id, rev: 0, slot: countdown.hand.indexOf('peasant'), card: 'peasant', c: 4, r: 7 };
   white.send(play);
   assert.equal((await white.read('denied')).code, 'inactive');
-  const other = await pair(url, join('fog'), join('fog'));
+  const other = await pair(url, join('strategy'), join('strategy'));
   assert.notEqual(other.id, id);
-  assert.equal(other.mode, 'fog');
+  assert.equal(other.mode, 'strategy');
   const first = await white.read('state', playing);
   assert.equal(first.mana, 0);
   assert.equal(first.units.length, 0);

@@ -64,6 +64,13 @@ export class PieceSprite extends Phaser.GameObjects.Container {
 
     this.weapon = this.makeWeapon(s);
     this.body.add([this.sprite, ...this.weapon.parts]);
+    if (s.mode === 'blind') {
+      this.sprite.setVisible(false);
+      for (const part of this.weapon.parts) part.setVisible(false);
+      this.blindToken = s.add.circle(0, -CELL * 0.28, CELL * 0.24, side === 'white' ? 0xf0e7d5 : 0x171a20)
+        .setStrokeStyle(4, side === 'white' ? 0x171a20 : 0xf0e7d5);
+      this.body.add(this.blindToken);
+    }
     const bwid = isKing ? 0.96 : this.cfg.barW || 0.76;
     this.bg = s.add.rectangle(0, hy, CELL * (bwid + 0.04), 8, 0x111318).setStrokeStyle(1, 0x000000);
     const bw = CELL * bwid;

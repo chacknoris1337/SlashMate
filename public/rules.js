@@ -743,13 +743,10 @@ const cardConfig = (type, master = false) =>
       })
     : TYPES[type];
 const MODES = {
-  standard: { name: 'Стандарт', color: '#f0d9b5', desc: 'Обычная игра без изменений.' },
-  blitz: { name: 'Блиц', color: '#ffd166', desc: 'Всё в 1,5 раза быстрее, очки копятся вдвое быстрее.' },
-  fog: {
-    name: 'Туман войны',
-    color: '#9ad7ff',
-    desc: 'Туман: видно только вокруг своих фигур. Противник вас издалека тоже не видит.',
-  },
+  standard: { name: 'Замковая битва', color: '#f0d9b5', desc: 'Классическая битва за замок. Обычные награды.' },
+  blitz: { name: 'Скоростная битва', color: '#ffd166', desc: 'Блиц: бой и накопление очков быстрее. ×1,5 к ELO и жетонам.' },
+  blind: { name: 'Слепые шахматы', color: '#c9d5e8', desc: 'Фигуры скрыты фишками; карты показывают только цену. ×2 жетонов.' },
+  strategy: { name: 'Стратегический захват', color: '#8fe0a7', desc: 'RTS: захватывайте две точки или разрушьте башню. ×3 к ELO и жетонам.' },
   duck: {
     name: 'Утиные шахматы',
     color: '#ffe08a',
@@ -907,12 +904,19 @@ function drawFrom(deck, others, last) {
   return pickOf(c);
 }
 
-function payout(won, points, boss = false) {
+function payout(won, points, boss = false, mode = 'standard') {
   const delta = won ? between(WIN_MIN, WIN_MAX) : boss ? 0 : -between(LOSS_MIN, LOSS_MAX);
   const gain = won ? between(TOKENS_MIN, TOKENS_MAX) + (boss ? 5 : 0) : between(LOSS_TOK_MIN, LOSS_TOK_MAX);
   const eloB = clamp(Math.round(points / 6), !won && boss ? 0 : -5, 10);
   const tokB = clamp(Math.floor(points / 25), 0, 2);
-  return { delta, gain, eloB, tokB };
+  const eloMultiplier = mode === 'blitz' ? 1.5 : mode === 'strategy' ? 3 : 1;
+  const tokenMultiplier = mode === 'blitz' ? 1.5 : mode === 'blind' ? 2 : mode === 'strategy' ? 3 : 1;
+  return {
+    delta: Math.round(delta * eloMultiplier),
+    gain: Math.round(gain * tokenMultiplier),
+    eloB: Math.round(eloB * eloMultiplier),
+    tokB: Math.round(tokB * tokenMultiplier),
+  };
 }
 export {
   W,

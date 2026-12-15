@@ -36,8 +36,9 @@ export class BattleView {
     this.towers = new Map();
     this.bullets = new Map();
     this.zones = new Map();
+    this.controlPoints = new Map();
     this.lastTime = null;
-    if (scene.mode === 'fog') scene.setupFog(format, side);
+    if (scene.mode === 'strategy') scene.setupFog(format, side);
   }
 
   y(value) {
@@ -59,6 +60,31 @@ export class BattleView {
         : 0;
     this.lastTime = frame.time;
     const live = new Set();
+    for (const point of frame.controlPoints || []) {
+      live.add(point.id);
+      let marker = this.controlPoints.get(point.id);
+      const y = this.y(point.y);
+      if (!marker) {
+        const ring = s.add.circle(point.x, y, point.radius, 0x9aa3ad, 0.16)
+          .setStrokeStyle(5, 0xdfe5ee, 0.9).setDepth(2);
+        const label = s.add.text(point.x, y, 'ЗАХВАТ', {
+          fontFamily: 'Georgia, serif', fontSize: '17px', color: '#f4f7fb', stroke: '#141a28', strokeThickness: 4,
+        }).setOrigin(0.5).setDepth(3);
+        const progress = s.add.rectangle(point.x, y + point.radius + 13, point.radius * 1.35, 8, 0x293241)
+          .setDepth(3);
+        const fill = s.add.rectangle(point.x - point.radius * 0.675, y + point.radius + 13, 1, 6, 0x8fd3ff)
+          .setOrigin(0, 0.5).setDepth(4);
+        marker = { ring, label, progress, fill };
+        this.controlPoints.set(point.id, marker);
+      }
+      const color = point.owner === 'white' ? 0x79c8ff : point.owner === 'black' ? 0xff8181 : 0xdfe5ee;
+      marker.ring.setPosition(point.x, y).setFillStyle(color, 0.2).setStrokeStyle(5, color, 0.95);
+      marker.label.setPosition(point.x, y).setColor(point.owner ? (point.owner === 'white' ? '#9ad7ff' : '#ff9b9b') : '#f4f7fb');
+      marker.progress.setPosition(point.x, y + point.radius + 13);
+      marker.fill.setPosition(point.x - point.radius * 0.675, y + point.radius + 13)
+        .setDisplaySize(Math.max(1, point.radius * 1.35 * Math.min(1, Math.abs(point.progress))), 6)
+        .setFillStyle(point.progress < 0 ? 0xff8181 : 0x8fd3ff);
+    }
     for (const t of frame.towers) {
       live.add(t.id);
       let tower = this.towers.get(t.id);
@@ -160,7 +186,7 @@ export class BattleView {
       s.tweens.add({ targets: dot, alpha: 0, scale: 0.3, duration: 200, onComplete: () => dot.destroy() });
     }
     for (const z of this.zones.values()) s.updateZone(z, dt);
-    if (s.mode === 'fog') {
+    if (s.mode === 'strategy') {
       const allies = (candidate) => this.format === 'teams4'
         ? (this.playerSide === 'nw' || this.playerSide === 'se'
           ? candidate === 'nw' || candidate === 'se'

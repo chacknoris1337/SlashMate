@@ -172,7 +172,7 @@ export class Match {
     p.match = null;
     p.expires = now + 90000;
     const opponent = this.battle.sides.find((side) => this.battle.isEnemy(side, p.side));
-    p.result = { type: 'result', id: this.id, winner: opponent, winnerTeam: this.format === 'teams4' && opponent ? this.battle.teamOf(opponent) : null, format: this.format, reason, score: this.battle.players[p.side].score.summary(), killer: this.battle.killer, reward: payout(false, this.battle.players[p.side].score.points) };
+    p.result = { type: 'result', id: this.id, winner: opponent, winnerTeam: this.format === 'teams4' && opponent ? this.battle.teamOf(opponent) : null, format: this.format, reason, score: this.battle.players[p.side].score.summary(), killer: this.battle.killer, reward: payout(false, this.battle.players[p.side].score.points, false, this.mode) };
     p.send(p.result);
     if (this.battle.winner || this.battle.draw) this.finish(this.battle.winner, this.battle.draw ? 'draw' : reason, now);
   }
@@ -205,7 +205,7 @@ export class Match {
         drawKind: reason === 'draw' && this.battle.draw ? 'kings' : null,
         score,
         killer: this.battle.killer,
-        reward: winner ? payout(winner === p.side || (this.battle.winnerTeam && this.battle.teamOf(p.side) === this.battle.winnerTeam), score.points) : reason === 'draw' ? { delta: 0, gain: 0, eloB: 0, tokB: 0 } : null,
+        reward: winner ? payout(winner === p.side || (this.battle.winnerTeam && this.battle.teamOf(p.side) === this.battle.winnerTeam), score.points, false, this.mode) : reason === 'draw' ? { delta: 0, gain: 0, eloB: 0, tokB: 0 } : null,
         state: this.state(p, now),
       };
       p.match = null;

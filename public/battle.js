@@ -48,16 +48,24 @@ class Tower {
     if (this.hp === 0) {
       this.dead = true;
       this.world.towers.splice(this.world.towers.indexOf(this), 1);
-      this.world.addUnit(this.x, this.y + CELL * 0.3, this.side, 'king');
+      if (this.world.mode === 'strategy' && this.world.format === 'duel') {
+        this.world.winner = this.world.isEnemy(this.side, 'white') ? 'white' : 'black';
+        this.world.killer = { name: 'Башня', side: this.world.winner };
+      } else this.world.addUnit(this.x, this.y + CELL * 0.3, this.side, 'king');
     }
   }
 }
 
-function player({ deck, masters = [], mana = 0, energy = 1 }) {
+function player({ deck, masters = [], mana = 0, energy = 1, mode = 'standard' }) {
+  const cardPool = mode === 'strategy'
+    ? deck.filter((type) => TYPES[type] && !TYPES[type].obstacle && !TYPES[type].spell && !TYPES[type].squad && type !== 'king')
+    : deck;
+  const usableDeck = cardPool.length ? cardPool : ['peasant', 'pawn', 'knight'];
   return {
-    deck: deck.slice(),
+    deck: usableDeck.slice(),
     masters: new Set(masters),
-    hand: startHand(deck),
+    hand: startHand(usableDeck),
+    cooldowns: {},
     rev: 0,
     mana,
     energy,
@@ -74,8 +82,8 @@ export class Battle {
     this.format = format;
     this.sides = format === 'ffa4' || format === 'teams4' ? FOUR_PLAYER_SIDES.slice() : ['white', 'black'];
     this.players = format === 'ffa4' || format === 'teams4'
-      ? Object.fromEntries(this.sides.map((side) => [side, player(playerSeats?.[side] || white || black)]))
-      : { white: player(white), black: player(black) };
+      ? Object.fromEntries(this.sides.map((side) => [side, player({ ...(playerSeats?.[side] || white || black), mode })]))
+      : { white: player({ ...white, mode }), black: player({ ...black, mode }) };
     this.manaInterval = mode === 'blitz' ? MANA_INTERVAL / 2 : MANA_INTERVAL;
     this.timeScale = mode === 'blitz' ? 1.5 : 1;
     this.now = 0;
@@ -83,6 +91,16 @@ export class Battle {
     this.units = [];
     this.bullets = [];
     this.zones = [];
+    this.controlPoints = mode === 'strategy' && format === 'duel'
+      ? [-1, 1].map((direction) => ({
+          id: direction < 0 ? 'west' : 'east',
+          x: BX + BW / 2 + direction * CELL * 2.1,
+          y: BY + BH / 2,
+          radius: CELL * 0.95,
+          owner: null,
+          progress: 0,
+        }))
+      : [];
     this.towers = this.sides.map((side) => new Tower(this, side));
     this.eliminated = new Set();
     this.winnerTeam = null;
@@ -209,16 +227,21 @@ export class Battle {
       return 'hand';
     if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || c >= COLS || r < 0 || r >= ROWS) return 'bounds';
     const cfg = this.config(card, side);
-    if (!cfg.spell && !cfg.squad && !this.deploymentZone(side, c, r)) return 'half';
-    if (p.mana < cfg.cost) return 'mana';
+    if (this.mode !== 'strategy' && !cfg.spell && !cfg.squad && !this.deploymentZone(side, c, r)) return 'half';
+    if (this.mode === 'strategy' && (cfg.obstacle || cfg.spell || cfg.squad || card === 'king')) return 'card';
+    if (this.mode === 'strategy' && (p.cooldowns[card] || 0) > this.now) return 'cooldown';
+    if (this.mode !== 'strategy' && p.mana < cfg.cost) return 'mana';
     if (this.blocked(c, r, card)) return 'busy';
     const tempo = p.score.play(this, side, card, c, r, p.mana, cfg);
-    p.mana -= cfg.cost;
-    p.hand[slot] = drawFrom(
-      p.deck,
-      p.hand.filter((_, i) => i !== slot),
-      card,
-    );
+    if (this.mode === 'strategy') p.cooldowns[card] = this.now + 3500;
+    else {
+      p.mana -= cfg.cost;
+      p.hand[slot] = drawFrom(
+        p.deck,
+        p.hand.filter((_, i) => i !== slot),
+        card,
+      );
+    }
     p.rev++;
     this.playLog.push({ seq: ++this.playSequence, side, rev: p.rev, cost: cfg.cost, tempo });
     if (this.playLog.length > 128) this.playLog.shift();
@@ -288,7 +311,7 @@ export class Battle {
     if (this.format === 'duel' && src?.side === enemy) this.players[enemy].score.kill(this, enemy, u, src);
   }
   visibleTo(side, u) {
-    if (this.mode !== 'fog' || this.isAlly(u.side, side)) return true;
+    if (this.mode !== 'strategy' || this.isAlly(u.side, side)) return true;
     const home = this.home(side);
     const towardHomeX = home.x - (BX + BW / 2);
     const towardHomeY = home.y - (BY + BH / 2);
@@ -497,6 +520,37 @@ export class Battle {
       }
     }
   }
+  updateControlPoints(dt) {
+    if (!this.controlPoints.length) return;
+    for (const point of this.controlPoints) {
+      const inside = (side) => this.units.some((u) =>
+        u.side === side && u.landed && !u.dead && !u.cfg.obstacle && u.type !== 'king' &&
+        distance(u.x, u.y, point.x, point.y) <= point.radius,
+      );
+      const white = inside('white'), black = inside('black');
+      if (white === black) continue;
+      const side = white ? 'white' : 'black';
+      if (point.owner === side) continue;
+      point.progress += (side === 'white' ? 1 : -1) * dt;
+      if (point.progress >= 5000) {
+        point.owner = 'white';
+        point.progress = 5000;
+      } else if (point.progress <= -5000) {
+        point.owner = 'black';
+        point.progress = -5000;
+      } else if (point.owner === 'white' && point.progress <= 0) point.owner = null;
+      else if (point.owner === 'black' && point.progress >= 0) point.owner = null;
+      this.emit('captureProgress', point.x, point.y, { point: point.id, owner: point.owner, progress: point.progress });
+    }
+    for (const side of this.sides) {
+      if (this.controlPoints.every((point) => point.owner === side)) {
+        this.winner = side;
+        this.killer = { name: 'Захват центральных точек', side };
+        return;
+      }
+    }
+  }
+
   step(dt) {
     if (this.winner || this.draw) return;
     this.now += dt;
@@ -515,6 +569,7 @@ export class Battle {
     }
     this.duckUpdate(dt);
     for (const u of [...this.units]) u.update(dt);
+    this.updateControlPoints(dt);
     this.updateZones(dt);
     this.updateBullets(dt);
   }
@@ -533,11 +588,20 @@ export class Battle {
       time: Math.round(this.now),
       rev: p.rev,
       hand: p.hand.slice(),
+      cooldowns: { ...p.cooldowns },
       mana: p.mana,
       playEvents: this.playLog.map((play) => ({ ...play })),
       enemyMana: this.players[enemySide]?.mana ?? 0,
       progress: Math.round((p.progress / this.manaInterval) * 1000) / 1000,
       towers: this.towers.map((t) => ({ ...pos(t), hp: round(t.hp) })),
+      controlPoints: this.controlPoints.map((point) => ({
+        id: point.id,
+        x: round(point.x),
+        y: round(point.y),
+        radius: round(point.radius),
+        owner: point.owner,
+        progress: round(point.progress / 5000),
+      })),
       units: this.units.filter(visible).map((u) => ({
         ...pos(u),
         type: u.type,
