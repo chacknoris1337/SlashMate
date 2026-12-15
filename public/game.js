@@ -36,7 +36,7 @@ import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
 import { Online, denied } from './online.js';
 import { GamePushOnline } from './gamepush-online.js';
-import { searchPanel, matchPanel } from './online-ui.js';
+import { searchPanel, matchPanel, multiplayerModePanel } from './online-ui.js';
 import {
   createClan,
   getClanIdentity,
@@ -1103,6 +1103,19 @@ class Lobby extends Phaser.Scene {
     if (session.restore()) this.showSearch(session);
     else if (this.autoSearch) this.findGame();
   }
+  openMultiplayerModes() {
+    if (this.modeMenu) return;
+    let menu;
+    const close = () => {
+      menu?.root.destroy();
+      this.modeMenu = null;
+    };
+    menu = multiplayerModePanel(this, (format) => {
+      close();
+      this.findGame(false, format === 'duel' ? null : { format });
+    }, close);
+    this.modeMenu = menu;
+  }
   findGame(useYandexSessions = false, queueOptions = null) {
     if (this.net || this._leaving) return;
     const isFourPlayer = queueOptions?.format === 'ffa4' || queueOptions?.format === 'teams4';
@@ -1746,53 +1759,14 @@ class Lobby extends Phaser.Scene {
       size: '26px',
       parent: c,
     });
-    if (window.YaGames || window.ysdk) {
-      if (window.SLASHMATE_GAMEPUSH?.projectId || !window.SLASHMATE_WS_URL) {
-        makeButton(this, W / 2, 621, 410, 74, 'Живой PvP · GamePush', () => this.findGame(false), {
-          fill: 0xf2b01e,
-          hover: 0xffc84a,
-          stroke: 0xffdc82,
-          size: '29px',
-          color: '#271909',
-          parent: c,
-        });
-      } else {
-        makeButton(this, W / 2 - 104, 621, 198, 74, 'Живой PvP', () => this.findGame(false), {
-          fill: 0x315279,
-          hover: 0x416b9b,
-          stroke: 0x8fd3ff,
-          size: '25px',
-          parent: c,
-        });
-        makeButton(this, W / 2 + 104, 621, 198, 74, 'Yandex PvP', () => this.findGame(true), {
-          fill: 0xf2b01e,
-          hover: 0xffc84a,
-          stroke: 0xffdc82,
-          size: '24px',
-          color: '#271909',
-          parent: c,
-        });
-      }
-      if (window.SLASHMATE_WS_URL) {
-        makeButton(this, W / 2 - 101, 700, 190, 54, 'FFA · 4', () => this.findGame(false, { format: 'ffa4' }), {
-          fill: 0x315279, hover: 0x416b9b, stroke: 0x8fd3ff, size: '21px', parent: c,
-        });
-        makeButton(this, W / 2 + 101, 700, 190, 54, '2×2 · 4', () => this.findGame(false, { format: 'teams4' }), {
-          fill: 0x6a426f, hover: 0x80528f, stroke: 0xd7a5e3, size: '21px', parent: c,
-        });
-      }
-    } else {
-      const queues = [
-        { x: W / 2 - 154, title: '1×1 · Онлайн', format: undefined, fill: 0xf2b01e, hover: 0xffc84a, stroke: 0xffdc82 },
-        { x: W / 2, title: 'FFA · 4', format: 'ffa4', fill: 0x315279, hover: 0x416b9b, stroke: 0x8fd3ff },
-        { x: W / 2 + 154, title: '2×2 · 4', format: 'teams4', fill: 0x6a426f, hover: 0x80528f, stroke: 0xd7a5e3 }
-      ];
-      for (const queue of queues) {
-        makeButton(this, queue.x, 621, 146, 70, queue.title, () => this.findGame(false, queue.format ? { format: queue.format } : null), {
-          fill: queue.fill, hover: queue.hover, stroke: queue.stroke, size: '21px', parent: c,
-        });
-      }
-    }
+    makeButton(this, W / 2, 621, 410, 74, 'Мультиплеер', () => this.openMultiplayerModes(), {
+      fill: 0xf2b01e,
+      hover: 0xffc84a,
+      stroke: 0xffdc82,
+      size: '32px',
+      color: '#271909',
+      parent: c,
+    });
     yandexLoadingReady();
   }
   closeModal() {
