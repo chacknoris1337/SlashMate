@@ -13,6 +13,24 @@ function advance(battle, ms) {
   for (let elapsed = 0; elapsed < ms; elapsed += 40) battle.step(Math.min(40, ms - elapsed));
 }
 
+test('both squad deployment strips accept placements for either player', () => {
+  const battle = create();
+  for (const side of ['white', 'black']) {
+    for (const squad of [0, 1]) {
+      const player = battle.players[side], zone = battle.squadZone(side, squad), card = player.hand[0];
+      const cells = [];
+      for (let r = 0; r < battle.rows; r++) for (let c = 0; c < battle.cols; c++) {
+        if (Math.abs(battle.cellX(c) - zone.x) <= zone.halfW && Math.abs(battle.cellY(r) - zone.y) <= zone.halfH)
+          cells.push({ c, r });
+      }
+      assert.ok(cells.length, `${side} squad ${squad} has at least one legal grid cell`);
+      const { c, r } = cells.find(({ c, r }) => !battle.busy(c, r));
+      assert.equal(battle.play(side, { rev: player.rev, slot: 0, card, c, r, squad }), null);
+      advance(battle, 3600);
+    }
+  }
+});
+
 test('strategy rerolls the combat hand with an authoritative cooldown', () => {
   const battle = create();
   const player = battle.players.white;

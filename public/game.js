@@ -1004,7 +1004,7 @@ function fitCam(s) {
       h = s.scale.height;
     cam.setSize(w, h);
     cam.setZoom(Math.min(w / W, h / H) * (s.strategyZoom || 1));
-    cam.centerOn(W / 2, H / 2);
+    cam.centerOn(W / 2, H / 2 + (s.mode === 'strategy' ? 85 : 0));
   };
   apply();
   s.scale.on('resize', apply);
@@ -4108,25 +4108,31 @@ class Main extends SoloEffects {
     if (this.net) this.net.ready();
     else this.showFrame(this.battle.frame('white'));
   }
+  setStrategyZoom(value) {
+    this.strategyZoom = Phaser.Math.Clamp(value, 0.34, 0.64);
+    this.applyStrategyZoom();
+  }
+  adjustStrategyZoom(factor) {
+    this.setStrategyZoom(this.strategyZoom * factor);
+  }
+  fitStrategyZoom() {
+    const { cols, rows, cell } = this.boardConfig;
+    const fitted = Math.min((W - 72) / (cols * cell), (H - 190) / (rows * cell));
+    this.setStrategyZoom(fitted);
+  }
+  applyStrategyZoom() {
+    const base = Math.min(this.scale.width / W, this.scale.height / H);
+    this.cameras.main.setZoom(base * this.strategyZoom);
+    this.cameras.main.centerOn(W / 2, H / 2 + 85);
+  }
   setupStrategyZoom() {
     this.strategyZoom = this.strategyZoom || 0.5;
-    const applyZoom = () => {
-      const base = Math.min(this.scale.width / W, this.scale.height / H);
-      this.cameras.main.setZoom(base * this.strategyZoom);
-    };
-    const changeZoom = (factor) => {
-      this.strategyZoom = Phaser.Math.Clamp(this.strategyZoom * factor, 0.38, 1.2);
-      applyZoom();
-    };
+    const changeZoom = (factor) => this.adjustStrategyZoom(factor);
+    this.applyStrategyZoom();
     this.input.on('wheel', (_pointer, _objects, _dx, dy) => changeZoom(dy > 0 ? 0.9 : 1.1));
     this.strategyTouches = new Map();
     this.strategyPinch = null;
-    this.strategyPan = null;
     this.input.on('pointerdown', (pointer) => {
-      if (pointer.button === 2) {
-        this.strategyPan = { id: pointer.id, x: pointer.x, y: pointer.y, scrollX: this.cameras.main.scrollX, scrollY: this.cameras.main.scrollY };
-        return;
-      }
       if (pointer.pointerType !== 'touch') return;
       this.strategyTouches.set(pointer.id, { x: pointer.x, y: pointer.y });
       if (this.strategyTouches.size === 2) {
@@ -4135,24 +4141,14 @@ class Main extends SoloEffects {
       }
     });
     this.input.on('pointermove', (pointer) => {
-      if (this.strategyPan?.id === pointer.id) {
-        const zoom = this.cameras.main.zoom || 1;
-        this.cameras.main.setScroll(
-          this.strategyPan.scrollX - (pointer.x - this.strategyPan.x) / zoom,
-          this.strategyPan.scrollY - (pointer.y - this.strategyPan.y) / zoom,
-        );
-        return;
-      }
       if (pointer.pointerType !== 'touch' || !this.strategyTouches.has(pointer.id)) return;
       this.strategyTouches.set(pointer.id, { x: pointer.x, y: pointer.y });
       if (this.strategyTouches.size !== 2 || !this.strategyPinch) return;
       const [a, b] = [...this.strategyTouches.values()],
         distance = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
-      this.strategyZoom = Phaser.Math.Clamp(this.strategyPinch.zoom * distance / this.strategyPinch.distance, 0.38, 1.2);
-      applyZoom();
+      this.setStrategyZoom(this.strategyPinch.zoom * distance / this.strategyPinch.distance);
     });
     const release = (pointer) => {
-      if (this.strategyPan?.id === pointer.id) this.strategyPan = null;
       this.strategyTouches.delete(pointer.id);
       if (this.strategyTouches.size < 2) this.strategyPinch = null;
     };
@@ -4358,6 +4354,8 @@ class Main extends SoloEffects {
     for (const control of [mute, fullscreen, settings]) {
       control.box.setScale(this.uiScale());
       control.txt.setScale(this.uiScale());
+      control.box.__buttonBaseScale = this.uiScale();
+      control.txt.__buttonBaseScale = this.uiScale();
     }
   }
   buildMomentumGauge() {
@@ -4385,7 +4383,7 @@ class Main extends SoloEffects {
   }
   ui() {
     const scale = this.uiScale();
-    const panel = this.add.rectangle(this.uiX(W / 2), this.uiY(H - 60), 8000, 1200, 0x22262f);
+    const panel = this.add.rectangle(this.uiX(W / 2), this.uiY(H - 72), 8000, 144, 0x22262f);
     panel.setScale(scale);
     const divider = this.add.rectangle(this.uiX(W / 2), this.uiY(H - 144), 8000, 4, 0x3b4250);
     divider.setScale(scale);
@@ -4450,15 +4448,18 @@ class Main extends SoloEffects {
     return this.mode === 'strategy' ? W / 2 + (x - W / 2) / this.strategyZoom : x;
   }
   uiY(y) {
-    return this.mode === 'strategy' ? H / 2 + (y - H / 2) / this.strategyZoom : y;
+    return this.mode === 'strategy' ? H / 2 + 85 + (y - H / 2) / this.strategyZoom : y;
   }
   uiScale() {
     return this.mode === 'strategy' ? 1 / this.strategyZoom : 1;
   }
   makeHudButton(x, y, w, h, label, callback, options) {
     const button = makeButton(this, this.uiX(x), this.uiY(y), w, h, label, callback, options);
-    button.box.setScale(this.uiScale());
-    button.txt.setScale(this.uiScale());
+    const scale = this.uiScale();
+    button.box.setScale(scale);
+    button.txt.setScale(scale);
+    button.box.__buttonBaseScale = scale;
+    button.txt.__buttonBaseScale = scale;
     return button;
   }
   buildStrategyControls() {
@@ -4484,6 +4485,15 @@ class Main extends SoloEffects {
       this.strategyOrderButton.txt.setText(this.strategyCommandMode ? 'Приказ: вкл' : 'Приказ: выкл');
       this.strategyOrderButton.box.setFillStyle(this.strategyCommandMode ? 0x315c43 : 0x2c3b50);
     }, { size: '17px', fill: 0x2c3b50, stroke: 0x8fd3ff });
+    this.strategyZoomOutButton = this.makeHudButton(984, 158, 48, 38, '−', () => this.adjustStrategyZoom(1 / 1.15), {
+      size: '24px', fill: 0x2c3b50, stroke: 0x8fd3ff,
+    });
+    this.strategyZoomInButton = this.makeHudButton(1040, 158, 48, 38, '+', () => this.adjustStrategyZoom(1.15), {
+      size: '24px', fill: 0x2c3b50, stroke: 0x8fd3ff,
+    });
+    this.strategyZoomFitButton = this.makeHudButton(1132, 158, 128, 38, 'Подогнать', () => this.fitStrategyZoom(), {
+      size: '15px', fill: 0x2c3b50, stroke: 0x8fd3ff,
+    });
   }
   strategyBuildLabel() {
     return ({ wall: 'Стена', tree: 'Дерево', archer: 'Башня', cannon: 'Пушка' })[
