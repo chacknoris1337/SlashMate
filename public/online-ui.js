@@ -24,15 +24,27 @@ function panel(scene, width, height) {
       : scene.add.text(0, y, content, { ...style, fontFamily: 'system-ui, sans-serif' }).setOrigin(0.5);
     return add(label);
   };
-  const button = (x, y, label, cb, danger = false) =>
+  const button = (x, y, label, cb, danger = false, size = '24px') =>
     makeButton(scene, x, y, 236, 54, label, cb, {
       parent: root,
-      size: '24px',
+      size,
       fill: danger ? 0x703435 : 0x2e4162,
       hover: danger ? 0x913940 : 0x435f8a,
       stroke: danger ? 0xf48a89 : 0x83a5d3,
     });
   return { root, add, text, button };
+}
+
+export function multiplayerModePanel(scene, choose, cancel) {
+  const { root, text, button } = panel(scene, 680, 474);
+  text(-188, 'МУЛЬТИПЛЕЕР', 32, gold, true);
+  text(-137, 'Выберите формат автоматического подбора', 20, light);
+  button(-220, -45, '1 на 1', () => choose('duel'), false, '22px');
+  button(0, -45, 'FFA · 4 игрока', () => choose('ffa4'), false, '20px');
+  button(220, -45, '2 на 2', () => choose('teams4'), false, '22px');
+  text(28, 'В командном режиме союзники занимают диагональные углы.', 17, '#c4cde1');
+  button(0, 176, 'Назад', cancel, true);
+  return { root };
 }
 
 export function searchPanel(scene, net, mode, cancel) {
@@ -117,7 +129,11 @@ export function searchPanel(scene, net, mode, cancel) {
     } else if (net.status === 'queued') {
       status.setText(net.clanBattle
         ? 'Ждём игрока из другого клана  ·  ' + clock
-        : net.yandexSessions ? 'Ищем соперника…' : 'Ждём второго игрока  ·  ' + clock);
+        : net.yandexSessions
+          ? 'Ищем соперника…'
+          : net.format === 'ffa4' || net.format === 'teams4'
+            ? 'Ждём ещё трёх игроков  ·  ' + clock
+            : 'Ждём второго игрока  ·  ' + clock);
     } else status.setText(net.status === 'recovering'
       ? 'Восстанавливаем связь…'
       : net.gamePushMultiplayer ? 'Подключаемся к GamePush…'
