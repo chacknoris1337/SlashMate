@@ -20,6 +20,8 @@ test('three saved decks can be switched from play and the inventory editor', asy
 test('the match footer stays below the board and strategy zoom has direct controls', async () => {
   const source = await readFile(new URL('../public/game.js', import.meta.url), 'utf8');
   assert.match(source, /rectangle\(this\.uiX\(W \/ 2\), this\.uiY\(H - 72\), 8000, 144, 0x22262f\)/);
+  assert.match(source, /const handCardWidth = 192;\s*const handCardStep = 212;/);
+  assert.match(source, /rectangle\(x, y, handCardWidth, 128, 0x333a48\)/);
   assert.match(source, /this\.makeHudButton\(984, 158, 48, 38, '−'/);
   assert.match(source, /this\.makeHudButton\(1040, 158, 48, 38, '\+'/);
   assert.match(source, /this\.makeHudButton\(1132, 158, 128, 38, 'Подогнать'/);

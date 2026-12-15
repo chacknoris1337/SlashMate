@@ -57,19 +57,34 @@ export class PieceSprite extends Phaser.GameObjects.Container {
     this.shadow = s.add.ellipse(0, feet, CELL * (isKing ? 0.8 : 0.62) * sw, CELL * 0.2, 0x000000, 0.34);
     this.shadows = [this.shadowOuter, this.cast, this.shadow];
     this.body = s.add.container(0, feet);
+    this.masterOutline = master
+      ? s.add.image(0, 0, key)
+          .setOrigin(0.5, 1)
+          .setDisplaySize(CELL * size + 6, CELL * size * hMul + 6)
+          .setTintFill(0xb36cff)
+          .setAlpha(0.88)
+      : null;
     this.sprite = s.add
       .image(0, 0, key)
       .setOrigin(0.5, 1)
       .setDisplaySize(CELL * size, CELL * size * hMul);
 
     this.weapon = this.makeWeapon(s);
-    this.body.add([this.sprite, ...this.weapon.parts]);
+    this.masterAdornment = master ? this.makeMasterAdornment(s, size, hMul) : null;
+    this.body.add([
+      ...(this.masterOutline ? [this.masterOutline] : []),
+      this.sprite,
+      ...this.weapon.parts,
+      ...(this.masterAdornment ? [this.masterAdornment] : []),
+    ]);
     if (s.mode === 'blind') {
       this.sprite.setVisible(false);
       for (const part of this.weapon.parts) part.setVisible(false);
       this.blindToken = s.add.circle(0, -CELL * 0.28, CELL * 0.24, side === 'white' ? 0xf0e7d5 : 0x171a20)
         .setStrokeStyle(4, side === 'white' ? 0x171a20 : 0xf0e7d5);
       this.body.add(this.blindToken);
+      this.masterOutline?.setVisible(false);
+      this.masterAdornment?.setVisible(false);
     }
     const bwid = isKing ? 0.96 : this.cfg.barW || 0.76;
     this.bg = s.add.rectangle(0, hy, CELL * (bwid + 0.04), 8, 0x111318).setStrokeStyle(1, 0x000000);
@@ -196,6 +211,62 @@ export class PieceSprite extends Phaser.GameObjects.Container {
       parts.push(this.turretHead);
     }
     return { parts };
+  }
+  makeMasterAdornment(s, size, hMul) {
+    const g = s.add.graphics();
+    const top = -CELL * size * hMul;
+    const gem = CELL * 0.075;
+    g.fillStyle(0xb36cff, 1);
+    if (this.type === 'queen') {
+      g.fillPoints([
+        { x: -CELL * 0.2, y: top + CELL * 0.13 },
+        { x: -CELL * 0.17, y: top - CELL * 0.02 },
+        { x: -CELL * 0.04, y: top + CELL * 0.08 },
+        { x: CELL * 0.04, y: top - CELL * 0.04 },
+        { x: CELL * 0.15, y: top + CELL * 0.08 },
+        { x: CELL * 0.19, y: top + CELL * 0.13 },
+      ], true);
+      g.fillStyle(0xffd166, 1);
+      g.fillCircle(0, top + CELL * 0.08, gem * 0.42);
+    } else if (['bishop', 'wizard', 'mage', 'dragonbishop', 'archbishop'].includes(this.type)) {
+      const x = CELL * 0.34,
+        y = top + CELL * 0.18;
+      g.fillCircle(x, y, gem * 1.6);
+      g.lineStyle(2, 0xe0a8ff, 0.95);
+      g.strokeCircle(x, y, gem * 2.1);
+    } else if (['knight', 'amazon', 'samurai', 'camel'].includes(this.type)) {
+      g.fillPoints([
+        { x: -CELL * 0.12, y: top + CELL * 0.2 },
+        { x: -CELL * 0.22, y: top - CELL * 0.04 },
+        { x: -CELL * 0.03, y: top + CELL * 0.06 },
+        { x: CELL * 0.03, y: top - CELL * 0.12 },
+        { x: CELL * 0.1, y: top + CELL * 0.2 },
+      ], true);
+      g.fillStyle(0xe0a8ff, 1);
+      g.fillCircle(CELL * 0.015, top + CELL * 0.09, gem * 0.45);
+    } else if (this.type === 'clone') {
+      const y = top + CELL * 0.43;
+      g.fillPoints([
+        { x: -CELL * 0.12, y },
+        { x: 0, y: y - gem },
+        { x: CELL * 0.12, y },
+        { x: 0, y: y + gem },
+      ], true);
+      g.fillStyle(0xe0a8ff, 1);
+      g.fillCircle(0, y, gem * 0.38);
+    } else if (this.type === 'rook') {
+      const x = CELL * 0.19,
+        y = top + CELL * 0.17;
+      g.fillPoints([
+        { x: x - gem, y: y + gem },
+        { x, y: y - gem },
+        { x: x + gem, y: y + gem },
+      ], true);
+    } else {
+      g.destroy();
+      return null;
+    }
+    return g;
   }
   drop() {
     this.landed = false;
@@ -461,7 +532,10 @@ export class PieceSprite extends Phaser.GameObjects.Container {
     else this.sprite.clearTint();
     if (this.stealth !== !!data.stealth) {
       this.stealth = !!data.stealth;
-      this.sprite.setAlpha(this.stealth ? 0.78 : 1);
+      const opacity = this.stealth ? 0.78 : 1;
+      this.sprite.setAlpha(opacity);
+      this.masterOutline?.setAlpha(opacity * 0.88);
+      this.masterAdornment?.setAlpha(opacity);
     }
     this.moving = data.moving;
     this.dashing = data.dash;

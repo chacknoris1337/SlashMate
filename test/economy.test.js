@@ -19,6 +19,7 @@ import {
   recordPassEvent,
   recordPassMatch,
   rollAstralReward,
+  rollCrateCardCount,
   rollPassWinXp,
 } from "../public/economy.js";
 
@@ -35,6 +36,13 @@ test("60-tier pass caps progression and puts the Amazon on the final premium tie
   assert.ok(PASS_CRYSTAL_COST > 0);
   assert.ok(AD_CRYSTAL_REWARD > 0);
   assert.ok(PASS_REWARDS.free.filter((reward) => reward.kind === "astral").length < 6);
+});
+
+test("a quarter of crates grant two cards instead of one", () => {
+  assert.equal(rollCrateCardCount(() => 0), 2);
+  assert.equal(rollCrateCardCount(() => 0.249), 2);
+  assert.equal(rollCrateCardCount(() => 0.25), 1);
+  assert.equal(rollCrateCardCount(() => 0.999), 1);
 });
 
 test("battle-pass XP for victories is randomized inclusively from 50 to 100", () => {

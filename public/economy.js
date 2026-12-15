@@ -82,6 +82,10 @@ export function rollPassWinXp(random = Math.random) {
   return PASS_WIN_XP_MIN + Math.floor(random() * (PASS_WIN_XP_MAX - PASS_WIN_XP_MIN + 1));
 }
 
+export function rollCrateCardCount(random = Math.random) {
+  return random() < 0.25 ? 2 : 1;
+}
+
 export function passLevel(xp) {
   return Math.max(
     0,
