@@ -1327,7 +1327,7 @@ export class Unit {
     if (t.d <= this.cfg.pistolRange && this.pistolCd <= 0) {
       this.pistolCd = this.cfg.pistolCd;
       if (this.cfg.smg) {
-        this.burst = 9;
+        this.burst = this.cfg.smgBurst || 9;
         this.burstT = 0;
         this.note('Очередь!');
       } else this.shoot(t, this.cfg.pistolDmg);
@@ -1371,7 +1371,7 @@ export class Unit {
   dealDamage(t, dmg, color, crit) {
     if (!t.o || t.o.dead) return;
     if (this.cfg.backstab && this.stealth && t.kind === 'unit' && t.o.type !== 'king' && !t.o.cfg.obstacle) {
-      dmg = 99999;
+      dmg = Math.min(60, Math.round(dmg * this.cfg.backstab));
       crit = true;
       this.world.emit('note', t.o.x, t.o.y, { text: 'В спину!' });
     }

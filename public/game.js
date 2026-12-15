@@ -26,6 +26,8 @@ import {
   ELO_START,
   pickOf,
   cardConfig,
+  masterCardPrice,
+  masteryCardsNeeded,
   payout,
 } from './rules.js';
 import { SFX, SETTINGS, saveSettings, shoutBrilliant } from './audio.js';
@@ -87,6 +89,7 @@ import {
   recordPassEvent,
   recordPassMatch,
   rollAstralReward,
+  rollCrateCardCount,
   rollPassWinXp,
 } from './economy.js';
 
@@ -111,8 +114,7 @@ function softErr(e) {
   } catch (_) {}
 }
 let PAUSED = false;
-const MASTER_KEY = 'cr_mastery_v50',
-  MASTER_NEED = 3;
+const MASTER_KEY = 'cr_mastery_v50';
 let mastery = (() => {
   try {
     const d = JSON.parse(localStorage.getItem(MASTER_KEY));
@@ -133,7 +135,6 @@ function saveMastery() {
 }
 const masterOwned = (t) => mastery.done.has(t) && !!MASTER[t];
 const isMaster = (t) => masterOwned(t) && mastery.use.has(t);
-const masterPrice = (t) => 2 + (TYPES[t].rarity || 0);
 const cfgFor = (type, side) => cardConfig(type, side === 'white' && isMaster(type));
 const RECIPES = [
   { res: 'sergeant', a: 'stonegen', b: 'soldier' },
@@ -1381,7 +1382,7 @@ class Lobby extends Phaser.Scene {
       unlocked = isUnlocked(type),
       inDeck = playerDeck.includes(type);
     const mst = masterOwned(type);
-    const stroke = o.focus ? 0xffd166 : mst ? 0xb44cff : inDeck && !o.plain ? 0x7be39a : 0x59637a;
+    const stroke = o.focus ? 0xffd166 : inDeck && !o.plain ? 0x7be39a : 0x59637a;
     const bg = this.add
       .rectangle(x, y, w, h, unlocked ? 0x2f3a55 : 0x1b2030)
       .setStrokeStyle(o.focus ? 6 : mst ? 7 : 4, stroke)
@@ -1399,7 +1400,6 @@ class Lobby extends Phaser.Scene {
       .setOrigin(0.5);
     c.add([bg, icon, name]);
     if (mst) {
-      c.add(this.add.rectangle(x, y, w + 10, h + 10).setStrokeStyle(2, 0xe0a8ff, 0.65));
       c.add(
         this.add
           .text(x - w / 2 + 6, y + h / 2 - 4, isMaster(type) ? '★' : '☆', {
@@ -2230,7 +2230,7 @@ class Lobby extends Phaser.Scene {
           .text(
             lx,
             cy0 + 202,
-            'Мастерство: повторы ' + Math.min(mastery.dups[type] || 0, MASTER_NEED) + '/' + MASTER_NEED,
+            'Мастерство: повторы ' + Math.min(mastery.dups[type] || 0, masteryCardsNeeded(type)) + '/' + masteryCardsNeeded(type),
             { fontSize: '17px', color: '#b79ad6' },
           )
           .setOrigin(0.5),
@@ -3253,21 +3253,24 @@ class Lobby extends Phaser.Scene {
       ry = cy + 10;
     if (this.reveal) {
       const rv = this.reveal;
-      const rvTxt = rv.isNew
+      const rewards = rv.rewards || [rv];
+      const rewardText = (reward) => reward.isNew
         ? 'НОВАЯ ФИГУРА!'
-        : rv.master
+        : reward.master
           ? 'МАСТЕРСТВО!'
-          : rv.maxed
+          : reward.maxed
             ? 'Уже мастер: +1 жетон'
-            : MASTER[rv.type]
-              ? 'Повтор ' + rv.dup + '/' + MASTER_NEED
+            : MASTER[reward.type]
+              ? 'Повтор ' + reward.dup + '/' + masteryCardsNeeded(reward.type)
               : 'Уже есть (повтор)';
+      const single = rewards.length === 1 ? rewards[0] : null;
+      const title = single ? rewardText(single) : 'ДВОЙНОЙ ВЫПАД!';
       add(
         this.add
-          .text(rx, ry - 190, rvTxt, {
+          .text(rx, ry - 190, title, {
             fontFamily: 'Georgia, serif',
             fontSize: '30px',
-            color: rv.isNew ? '#7be39a' : rv.master ? '#e0a8ff' : '#c7ced9',
+            color: single?.isNew ? '#7be39a' : single?.master ? '#e0a8ff' : rv.double ? '#ffd166' : '#c7ced9',
             stroke: '#000',
             strokeThickness: 5,
           })
@@ -3276,20 +3279,38 @@ class Lobby extends Phaser.Scene {
       const rc = this.add.container(rx, ry);
       const prev = this.content;
       this.content = rc;
-      this.card(0, 0, 220, 260, this.reveal.type, { plain: true });
+      rewards.forEach((reward, index) => {
+        const doubled = rewards.length > 1;
+        const x = doubled ? (index === 0 ? -108 : 108) : 0;
+        const w = doubled ? 192 : 220;
+        const h = doubled ? 220 : 260;
+        this.card(x, 0, w, h, reward.type, { plain: true });
+        if (doubled) {
+          const rarity = TYPES[reward.type].rarity || 0;
+          rc.add(this.add.text(x, 126, RARITY_NAMES[rarity], {
+            fontFamily: 'Georgia, serif', fontSize: '16px', color: RARITY_CSS[rarity],
+          }).setOrigin(0.5));
+          rc.add(this.add.text(x, 148, rewardText(reward), {
+            fontSize: '13px', color: reward.isNew ? '#7be39a' : reward.master ? '#e0a8ff' : '#d5dbe6',
+          }).setOrigin(0.5));
+        }
+      });
       this.content = prev;
       add(rc);
-      add(
-        this.add
-          .text(rx, ry + 152, RARITY_NAMES[TYPES[this.reveal.type].rarity || 0], {
-            fontFamily: 'Georgia, serif',
-            fontSize: '26px',
-            color: RARITY_CSS[TYPES[this.reveal.type].rarity || 0],
-            stroke: '#000',
-            strokeThickness: 5,
-          })
-          .setOrigin(0.5),
-      );
+      if (single) {
+        const rarity = TYPES[single.type].rarity || 0;
+        add(
+          this.add
+            .text(rx, ry + 152, RARITY_NAMES[rarity], {
+              fontFamily: 'Georgia, serif',
+              fontSize: '26px',
+              color: RARITY_CSS[rarity],
+              stroke: '#000',
+              strokeThickness: 5,
+            })
+            .setOrigin(0.5),
+        );
+      }
       if (this.popReveal) {
         this.popReveal = false;
         rc.setScale(0.2);
@@ -3332,7 +3353,7 @@ class Lobby extends Phaser.Scene {
               LOSS_TOK_MIN +
               '–' +
               LOSS_TOK_MAX +
-              ' за поражение. Новая фигура даётся и за каждые 100 ELO.\nТри повтора одной фигуры дают ей мастерство.\nШансы из ящика: ' +
+              ' за поражение. Новая фигура даётся и за каждые 100 ELO.\nДля мастерства нужно 2–4 повтора: чем выше редкость, тем меньше.\nШанс получить 2 карточки из ящика: 25%. Шансы фигур: ' +
               ch,
             { fontSize: '19px', color: '#d5dbe6', align: 'center', lineSpacing: 4, wordWrap: { width: 1150 } },
           )
@@ -3651,7 +3672,7 @@ class Lobby extends Phaser.Scene {
       );
     add(
       this.add
-        .text(W / 2, 170, 'Покупайте повторы за жетоны. Три повтора фигуры дают ей мастерство.', {
+        .text(W / 2, 170, 'Покупайте карточки за жетоны: цена зависит от силы фигуры. Для мастерства нужно 2–4 повтора, в зависимости от редкости.', {
           fontSize: '21px',
           color: '#d5dbe6',
         })
@@ -3670,13 +3691,13 @@ class Lobby extends Phaser.Scene {
           .text(
             x,
             y + 62,
-            got ? '★ Мастер' : 'Повторы ' + Math.min(mastery.dups[t] || 0, MASTER_NEED) + '/' + MASTER_NEED,
+            got ? '★ Мастер' : 'Повторы ' + Math.min(mastery.dups[t] || 0, masteryCardsNeeded(t)) + '/' + masteryCardsNeeded(t),
             { fontSize: '15px', color: got ? '#e0a8ff' : '#b79ad6' },
           )
           .setOrigin(0.5),
       );
       if (!got) {
-        const price = masterPrice(t),
+        const price = masterCardPrice(t),
           can = tokens >= price;
         makeButton(this, x, y + 90, 126, 30, 'Купить · ' + price, () => this.buyMaster(t), {
           fill: can ? 0x2f6b45 : 0x2a2f3d,
@@ -3690,7 +3711,7 @@ class Lobby extends Phaser.Scene {
     });
   }
   buyMaster(t) {
-    const price = masterPrice(t);
+    const price = masterCardPrice(t);
     if (!owned.has(t) || !MASTER[t] || masterOwned(t) || tokens < price) {
       SFX.play('deny');
       return;
@@ -3700,7 +3721,7 @@ class Lobby extends Phaser.Scene {
     const dup = (mastery.dups[t] || 0) + 1;
     mastery.dups[t] = dup;
     let master = false;
-    if (dup >= MASTER_NEED) {
+    if (dup >= masteryCardsNeeded(t)) {
       mastery.done.add(t);
       mastery.use.add(t);
       master = true;
@@ -3708,7 +3729,7 @@ class Lobby extends Phaser.Scene {
     saveMastery();
     this.masterMsg = master
       ? 'Мастерство: ' + TYPES[t].name + '!'
-      : 'Повтор ' + dup + '/' + MASTER_NEED + ': ' + TYPES[t].name;
+      : 'Повтор ' + dup + '/' + masteryCardsNeeded(t) + ': ' + TYPES[t].name;
     SFX.play(master ? 'reveal' : 'select');
     if (master) this.cameras.main.flash(180, 200, 150, 255);
     this.show('shop');
@@ -3723,28 +3744,37 @@ class Lobby extends Phaser.Scene {
     saveTokens();
     seasonPass.quests = recordPassEvent(seasonPass.quests, 'crateOpened');
     savePass();
-    const t = weightedPick(ALL),
-      isNew = !owned.has(t);
-    owned.add(t);
-    saveOwned();
-    let master = false,
-      maxed = false,
-      dup = 0;
-    if (!isNew && MASTER[t]) {
-      if (masterOwned(t)) {
-        maxed = true;
-        tokens += 1;
-        saveTokens();
-      } else {
-        dup = (mastery.dups[t] || 0) + 1;
-        mastery.dups[t] = dup;
-        if (dup >= MASTER_NEED) {
-          mastery.done.add(t);
-          mastery.use.add(t);
-          master = true;
+    const rewardCount = rollCrateCardCount();
+    const rewards = [];
+    let masteryChanged = false,
+      tokenBonus = 0;
+    for (let i = 0; i < rewardCount; i++) {
+      const type = weightedPick(ALL),
+        isNew = !owned.has(type),
+        reward = { type, isNew, master: false, maxed: false, dup: 0 };
+      owned.add(type);
+      if (!isNew && MASTER[type]) {
+        if (masterOwned(type)) {
+          reward.maxed = true;
+          tokenBonus++;
+        } else {
+          reward.dup = (mastery.dups[type] || 0) + 1;
+          mastery.dups[type] = reward.dup;
+          masteryChanged = true;
+          if (reward.dup >= masteryCardsNeeded(type)) {
+            mastery.done.add(type);
+            mastery.use.add(type);
+            reward.master = true;
+          }
         }
-        saveMastery();
       }
+      rewards.push(reward);
+    }
+    saveOwned();
+    if (masteryChanged) saveMastery();
+    if (tokenBonus) {
+      tokens += tokenBonus;
+      saveTokens();
     }
     SFX.play('crate');
     this.tweens.add({
@@ -3755,7 +3785,7 @@ class Lobby extends Phaser.Scene {
       repeat: 7,
       onComplete: () => {
         this.busyBox = false;
-        this.reveal = { type: t, isNew, master, maxed, dup };
+        this.reveal = { rewards, double: rewardCount === 2, tokenBonus };
         if (this.tab === 'shop') {
           this.popReveal = true;
           SFX.play('reveal');
@@ -4451,11 +4481,13 @@ class Main extends SoloEffects {
       strokeThickness: 4,
     }).setScale(scale);
     this.cards = [];
+    const handCardWidth = 192;
+    const handCardStep = 212;
     for (let i = 0; i < 3; i++) {
-      const x = this.uiX(W / 2 + (i - 1) * 200),
+      const x = this.uiX(W / 2 + (i - 1) * handCardStep),
         y = this.uiY(H - 72);
       const card = this.add
-        .rectangle(x, y, 184, 124, 0x333a48)
+        .rectangle(x, y, handCardWidth, 128, 0x333a48)
         .setStrokeStyle(4, 0x59637a)
         .setInteractive({ useHandCursor: true });
       const icon = this.add.image(x, y - 18, 'white_pawn').setDisplaySize(70, 70);
@@ -4481,7 +4513,7 @@ class Main extends SoloEffects {
         parts: [
           [card, 0],
           [icon, -18],
-          [label, 40],
+          [label, 42],
         ],
       });
     }
@@ -4674,7 +4706,7 @@ class Main extends SoloEffects {
       z.label.setText(blind ? String(cfg.cost) : remaining > 0 && this.mode === 'strategy'
         ? `${cfg.name} • ${(remaining / 1000).toFixed(1)}с`
         : cfg.name + ' • ' + cfg.cost);
-      z.label.setFontSize(blind ? '36px' : Math.min(20, Math.floor(310 / (cfg.name.length + 4))));
+      z.label.setFontSize(blind ? '36px' : Math.min(20, Math.floor(330 / (cfg.name.length + 4))));
       z.label.setAlpha(ok ? 1 : 0.55);
     });
   }

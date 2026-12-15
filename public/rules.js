@@ -624,8 +624,8 @@ const MASTER = {
   },
   queen: {
     note: 'автомат вместо пистолета',
-    mod: { hp: 1149, circleDmg: 55, pistolDmg: 11, pistolRange: 260, pistolCd: 1600, smg: 1 },
-    desc: 'Мастерский ферзь: вместо пистолета стреляет очередями из автомата. Больше здоровья, сильнее круговая атака.',
+    mod: { hp: 1030, circleDmg: 46, pistolDmg: 9, pistolRange: 230, pistolCd: 1800, smg: 1, smgBurst: 6 },
+    desc: 'Мастерский ферзь: вместо пистолета стреляет короткими очередями из автомата. Улучшения здоровья и круговой атаки умеренные.',
   },
   lady: {
     note: 'в 4 раза сильнее, в 3 раза дороже',
@@ -643,9 +643,9 @@ const MASTER = {
     desc: 'Мастерский колдун: шары летят дальше и бьют по ещё большей области с повышенным уроном.',
   },
   clone: {
-    note: 'удар в спину насмерть',
-    mod: { hp: 65, dmg: 21, backstab: 1 },
-    desc: 'Мастерская копия: пока она скрыта, первый её удар в спину убивает любую обычную цель мгновенно (кроме короля).',
+    note: 'усиленный первый удар из скрытности',
+    mod: { hp: 58, dmg: 19, cd: 1000, backstab: 2.2 },
+    desc: 'Мастерская копия: первый удар из скрытности наносит повышенный, но ограниченный урон. После удара копия раскрывается.',
   },
   archer: {
     note: 'каменная башня, втрое прочнее',
@@ -734,6 +734,11 @@ const MASTER = {
   },
 };
 const masterCost = (t) => Math.min(MAX_MANA, TYPES[t].cost + 1);
+const masterCardPrice = (type) => {
+  const threat = THREAT[type] > 0 ? THREAT[type] : (TYPES[type]?.cost || 0) / 5;
+  return Math.max(1, Math.round(threat * 3));
+};
+const masteryCardsNeeded = (type) => Math.max(2, 4 - Math.floor((TYPES[type]?.rarity || 0) / 2));
 const cardConfig = (type, master = false) =>
   master && MASTER[type]
     ? Object.assign({}, TYPES[type], MASTER[type].mod, {
@@ -959,6 +964,8 @@ export {
   between,
   pickOf,
   cardConfig,
+  masterCardPrice,
+  masteryCardsNeeded,
   startHand,
   drawFrom,
   other,
