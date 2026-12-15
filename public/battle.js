@@ -223,7 +223,7 @@ export class Battle {
     return {
       x: this.bx + this.bw / 2 + (squad === 0 ? -4.8 : 4.8) * CELL,
       y: this.by + (bottom ? this.rows - 1.25 : 1.25) * CELL,
-      halfW: CELL * 1.15,
+      halfW: CELL * 1.35,
       halfH: CELL * 0.65,
     };
   }

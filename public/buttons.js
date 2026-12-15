@@ -19,11 +19,15 @@ export function makeButton(s, x, y, w, h, label, cb, opts = {}) {
     .setOrigin(0.5);
   box.on('pointerover', () => {
     box.setFillStyle(opts.hover || 0x4c5c82);
-    s.tweens.add({ targets: [box, txt], scale: 1.04, duration: 100 });
+    const scale = box.__buttonBaseScale ?? box.scaleX ?? 1;
+    s.tweens.killTweensOf([box, txt]);
+    s.tweens.add({ targets: [box, txt], scale: scale * 1.04, duration: 100 });
   });
   box.on('pointerout', () => {
     box.setFillStyle(fill);
-    s.tweens.add({ targets: [box, txt], scale: 1, duration: 100 });
+    const scale = box.__buttonBaseScale ?? box.scaleX ?? 1;
+    s.tweens.killTweensOf([box, txt]);
+    s.tweens.add({ targets: [box, txt], scale, duration: 100 });
   });
   box.on('pointerdown', () => {
     SFX.play('click');
