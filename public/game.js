@@ -34,6 +34,7 @@ import { BattleView } from './view.js';
 import { SoloEffects, CHALLENGERS } from './solo.js';
 import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
+import { DECK_PRESET_COUNT, normalizeDeckPresets } from './deck-presets.js';
 import { Online, denied } from './online.js';
 import { GamePushOnline } from './gamepush-online.js';
 import { searchPanel, matchPanel, multiplayerModePanel } from './online-ui.js';
@@ -257,6 +258,7 @@ function weightedPick(pool) {
   return pool[pool.length - 1];
 }
 const DECK_KEY = 'cr_deck_v22',
+  DECK_PRESETS_KEY = 'cr_deck_presets_v1',
   WINS_KEY = 'cr_wins_v22',
   ELO_KEY = 'cr_elo_v25';
 function loadWins() {
@@ -441,12 +443,36 @@ function loadDeck() {
   } catch (e) {}
   return ['pawn', 'knight', 'bishop', 'rook'];
 }
-function saveDeck(d) {
+let deckPresetState = (() => {
+  let stored = null;
   try {
-    localStorage.setItem(DECK_KEY, JSON.stringify(d));
+    stored = JSON.parse(localStorage.getItem(DECK_PRESETS_KEY));
+  } catch (e) {}
+  return normalizeDeckPresets(stored, loadDeck(), owned, START, DECK_MIN, DECK_MAX);
+})();
+let activeDeckIndex = deckPresetState.active,
+  deckSlots = deckPresetState.decks,
+  playerDeck = deckSlots[activeDeckIndex].slice();
+function saveDeckPresets() {
+  try {
+    localStorage.setItem(DECK_PRESETS_KEY, JSON.stringify({ active: activeDeckIndex, decks: deckSlots }));
   } catch (e) {}
 }
-let playerDeck = loadDeck();
+function saveDeck(d) {
+  playerDeck = d.slice();
+  deckSlots[activeDeckIndex] = playerDeck.slice();
+  try {
+    localStorage.setItem(DECK_KEY, JSON.stringify(playerDeck));
+  } catch (e) {}
+  saveDeckPresets();
+}
+function selectDeckPreset(index) {
+  if (!Number.isInteger(index) || index < 0 || index >= DECK_PRESET_COUNT) return false;
+  activeDeckIndex = index;
+  playerDeck = deckSlots[index].slice();
+  saveDeck(playerDeck);
+  return true;
+}
 const CHEAT_KEY = 'cr_cheat_bak';
 let cheatOn = (() => {
   try {
@@ -489,8 +515,10 @@ function toggleCheat() {
     saveMastery();
     knownRecipes = new Set(bak.rec || []);
     saveRecipes();
-    playerDeck = ALL.filter((t) => playerDeck.includes(t) && owned.has(t));
-    if (playerDeck.length < DECK_MIN) playerDeck = ALL.filter((t) => START.includes(t)).slice(0, DECK_MAX);
+    deckPresetState = normalizeDeckPresets({ active: activeDeckIndex, decks: deckSlots }, playerDeck, owned, START, DECK_MIN, DECK_MAX);
+    activeDeckIndex = deckPresetState.active;
+    deckSlots = deckPresetState.decks;
+    playerDeck = deckSlots[activeDeckIndex].slice();
     saveDeck(playerDeck);
     localStorage.removeItem(CHEAT_KEY);
     cheatOn = false;
@@ -1588,6 +1616,24 @@ class Lobby extends Phaser.Scene {
     }
     void this.runClanAction(() => leaveClan());
   }
+  buildDeckSelector(y, parent) {
+    const labels = ['Колода 1', 'Колода 2', 'Колода 3'];
+    for (let index = 0; index < DECK_PRESET_COUNT; index++) {
+      const active = activeDeckIndex === index;
+      makeButton(this, W / 2 + (index - 1) * 148, y, 136, 42, labels[index], () => {
+        if (index === activeDeckIndex) return;
+        selectDeckPreset(index);
+        this.focus = null;
+        this.show(this.tab);
+      }, {
+        fill: active ? 0x675127 : 0x27334b,
+        hover: active ? 0x846936 : 0x3a4a68,
+        stroke: active ? 0xffd166 : 0x7187a9,
+        size: '18px',
+        parent,
+      });
+    }
+  }
   buildPlay() {
     const c = this.content,
       add = (o) => {
@@ -1733,13 +1779,16 @@ class Lobby extends Phaser.Scene {
     );
     add(
       this.add
-        .text(W / 2, 448, 'Ваша колода', { fontFamily: 'Georgia, serif', fontSize: '24px', color: '#ffd166' })
+        .text(W / 2, 432, `Колода ${activeDeckIndex + 1} · ${playerDeck.length}/${DECK_MAX}`, {
+          fontFamily: 'Georgia, serif', fontSize: '24px', color: '#ffd166',
+        })
         .setOrigin(0.5),
     );
+    this.buildDeckSelector(468, c);
     const n = playerDeck.length,
       gap = 104;
     playerDeck.forEach((t, i) => {
-      this.card(W / 2 + (i - (n - 1) / 2) * gap, 521, 92, 104, t, { plain: true });
+      this.card(W / 2 + (i - (n - 1) / 2) * gap, 536, 92, 92, t, { plain: true });
     });
 
     makeButton(
@@ -3826,7 +3875,13 @@ class Lobby extends Phaser.Scene {
     }
     const value = pieceSellValue(TYPES[type].rarity);
     owned.delete(type);
-    playerDeck = playerDeck.filter((piece) => piece !== type);
+    deckPresetState = normalizeDeckPresets(
+      { active: activeDeckIndex, decks: deckSlots.map((deck) => deck.filter((piece) => piece !== type)) },
+      playerDeck.filter((piece) => piece !== type), owned, START, DECK_MIN, DECK_MAX,
+    );
+    activeDeckIndex = deckPresetState.active;
+    deckSlots = deckPresetState.decks;
+    playerDeck = deckSlots[activeDeckIndex].slice();
     tokens += value;
     saveOwned();
     saveDeck(playerDeck);
@@ -3844,15 +3899,16 @@ class Lobby extends Phaser.Scene {
       };
     add(magicText(this, W / 2, 32, 'Инвентарь', { fontSize: '42px' }).setOrigin(0.5));
     add(
-      this.add.text(36, 72, 'Колода  ' + playerDeck.length + '/' + DECK_MAX + '  (минимум ' + DECK_MIN + ')', {
+      this.add.text(36, 72, `Колода ${activeDeckIndex + 1}  ${playerDeck.length}/${DECK_MAX}  (минимум ${DECK_MIN})`, {
         fontFamily: 'Georgia, serif',
         fontSize: '24px',
         color: '#ffd166',
       }),
     );
+    this.buildDeckSelector(116, c);
     for (let i = 0; i < DECK_MAX; i++) {
       const x = W / 2 + (i - (DECK_MAX - 1) / 2) * 150,
-        y = 170;
+        y = 208;
       if (playerDeck[i]) this.card(x, y, 136, 140, playerDeck[i], { focus: this.focus === playerDeck[i] });
       else {
         add(this.add.rectangle(x, y, 136, 140, 0x1a2133).setStrokeStyle(3, 0x3b4666));
@@ -3862,15 +3918,15 @@ class Lobby extends Phaser.Scene {
     add(
       this.add.text(
         36,
-        254,
+        286,
         'Коллекция: ' + owned.size + ' из ' + ALL.length + '  (потяните вниз-вверх, чтобы листать)',
         { fontFamily: 'Georgia, serif', fontSize: '22px', color: '#ffd166' },
       ),
     );
     const VX = 20,
-      VY = 282,
+      VY = 316,
       VW = W - 40,
-      VH = 274;
+      VH = 240;
     this.view = { x: VX, y: VY, w: VW, h: VH };
     const sc = this.add.container(0, 0);
     add(sc);
