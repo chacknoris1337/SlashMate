@@ -14,9 +14,8 @@ import {
   distance,
   other,
   mirrorY,
-  cellX,
-  cellY,
 } from './rules.js';
+import { classifyMove } from './move-rating.js';
 
 export class Score {
   constructor() {
@@ -28,8 +27,8 @@ export class Score {
     this.killLog = [];
     this.lastKillShow = -9999;
   }
-  play(battle, side, type, c, r, mana, cfg) {
-    const { grade, why } = this.evaluate(battle, side, type, c, r, mana, cfg);
+  play(battle, side, type, c, r, mana, cfg, squad = 0) {
+    const { grade, why } = this.evaluate(battle, side, type, c, r, mana, cfg, squad);
     this.ratings[grade]++;
     this.points += GRADES[grade].pts;
     this.recentPlays.push({ t: battle.now, type });
@@ -41,16 +40,17 @@ export class Score {
     const { ratings, points, killed, lost } = this;
     return { ratings, points, killed, lost };
   }
-  evaluate(battle, side, type, c, r, manaBefore, cfg) {
-    if (battle.mode === 'strategy') return { grade: 'good', why: 'Подкрепление стратегического отряда' };
+  evaluate(battle, side, type, c, r, manaBefore, cfg, squad = 0, compareAlternatives = true) {
+    if (battle.mode === 'strategy') return this.evaluateStrategy(battle, side, type, c, r, cfg, squad, compareAlternatives);
     if (battle.format === 'ffa4' || battle.format === 'teams4') {
-      const x = cellX(c), y = cellY(r);
+      const x = battle.cellX(c), y = battle.cellY(r);
       const enemies = battle.units.filter((unit) => battle.isEnemy(unit.side, side) && unit.landed && !unit.dead && !unit.cfg.obstacle);
       const nearest = Math.min(Infinity, ...enemies.map((unit) => distance(unit.x, unit.y, x, y)));
       const nearbyThreat = enemies.some((unit) => distance(unit.x, unit.y, x, y) < CELL * 2.5);
       const recentRepeat = this.recentPlays.filter((play) => battle.now - play.t < 7000 && play.type === type).length >= 2;
-      const grade = recentRepeat ? 'inaccuracy' : nearbyThreat ? 'great' : nearest < CELL * 4 ? 'excellent' : manaBefore >= MAX_MANA - 2 && cfg.cost <= 2 ? 'mistake' : 'good';
-      return { grade, why: [[GRADES[grade].pts, nearbyThreat ? 'Враг рядом — подкрепление пригодится' : 'Расширение армии в четырёхстороннем бою']] };
+      const score = 1.1 + (nearbyThreat ? 1.8 : nearest < CELL * 4 ? 0.8 : 0) - (recentRepeat ? 1.1 : 0) - (manaBefore >= MAX_MANA - 2 && cfg.cost <= 2 ? 0.8 : 0);
+      const grade = classifyMove({ score, bestScore: score + (nearbyThreat ? 0 : 0.45), swing: nearbyThreat && nearest < CELL * 2 });
+      return { grade, score, why: nearbyThreat ? 'Подкрепление помогает сдержать ближайшую угрозу' : 'Пополнение армии и занятие пространства' };
     }
     // v80 evaluates the bottom half. Flip the black player's view, not the rules.
     const { mode } = battle;
@@ -239,22 +239,6 @@ export class Score {
     sc = scBefore + clamp(sc - scBefore, -2.6, 2.2);
     if (mode === 'duck' && duck && duck.airborne && distance(duck.jtx, duck.jty, x, y) <= CELL * 2.5)
       add(-3.5, 'Прямо под прыжком утки');
-    const grade =
-      sc < -0.2
-        ? 'blunder'
-        : sc < 0.5
-          ? 'mistake'
-          : sc < 1
-            ? 'inaccuracy'
-            : sc < 1.9
-              ? 'good'
-              : sc < 2.7
-                ? 'excellent'
-                : sc < 3.6
-                  ? 'best'
-                  : sc < 4.8
-                    ? 'great'
-                    : 'brilliant';
     let top = null;
     const pos = sc >= 1.9;
     why.forEach((w) => {
@@ -264,7 +248,114 @@ export class Score {
       why.forEach((w) => {
         if (!top || Math.abs(w[0]) > Math.abs(top[0])) top = w;
       });
-    return { grade, score: sc, why: top ? top[1] : '' };
+    const immediateAttackers = foes.filter((unit) => dist(unit) <= Math.max(CELL * 1.3, (unit.cfg.range || 0) * 0.55));
+    const supportCount = allies.filter((unit) => dist(unit) <= CELL * 2.8).length;
+    const risk = immediateAttackers.length >= 2 && supportCount === 0 && cfg.hp < 300
+      ? 1
+      : immediateAttackers.length === 1 && supportCount === 0 && cfg.hp < 45 ? 1 : 0;
+    const theoretical = this.recentPlays.length < 3 && foes.length === 0 && role !== 'spell' && sc >= 1 &&
+      c >= battle.cols * 0.25 && c < battle.cols * 0.75 && r >= battle.rows / 2;
+    const defensiveReason = why.some((entry) => /защищает башню|прикрывает короля|остановило врагов у башни/.test(entry[1]));
+    const difficult = threat.length >= 2 && defensiveReason && sc >= 1.2;
+    const swing = sc >= 3.6 && why.some((entry) => entry[0] >= 1.1);
+    let bestScore = sc;
+    if (compareAlternatives) {
+      const hand = battle.players[side]?.hand || [type];
+      for (const candidateType of new Set([...hand, type])) {
+        const candidateCfg = battle.config(candidateType, side);
+        if (!candidateCfg || candidateCfg.cost > manaBefore) continue;
+        for (let row = 0; row < battle.rows; row++) {
+          for (let column = 0; column < battle.cols; column++) {
+            if (!candidateCfg.spell && !candidateCfg.squad && !battle.deploymentZone(side, column, row)) continue;
+            if (!candidateCfg.spell && !candidateCfg.squad && battle.blocked(column, row, candidateType)) continue;
+            const local = this.evaluate(battle, side, candidateType, column, row, manaBefore, candidateCfg, squad, false);
+            if (Number.isFinite(local.score)) bestScore = Math.max(bestScore, local.score - (local.risk ? 3 : 0));
+          }
+        }
+      }
+    }
+    const decisive = swing && sc >= 4.8 && bestScore - sc <= 0.12;
+    const grade = classifyMove({
+      score: sc,
+      bestScore,
+      risk,
+      missedOpportunity: bestScore - sc >= 1.35,
+      theoretical,
+      difficult,
+      swing,
+      decisive,
+    });
+    return { grade, score: sc, bestScore, why: top ? top[1] : '' };
+  }
+  evaluateStrategy(battle, side, type, c, r, cfg, squad, compareAlternatives) {
+    const allies = battle.units.filter((unit) => unit.side === side && unit.landed && !unit.dead && !unit.cfg.obstacle);
+    const enemies = battle.units.filter((unit) => battle.isEnemy(unit.side, side) && unit.landed && !unit.dead && !unit.cfg.obstacle);
+    const zone = battle.squadZone(side, squad);
+    const points = battle.controlPoints || [];
+    const cellScore = (candidateType, candidateCfg, column, row) => {
+      const x = battle.cellX(column), y = battle.cellY(row), role = ROLE[candidateType] || 'melee';
+      const sorted = points.map((point) => ({ point, d: distance(x, y, point.x, point.y) })).sort((a, b) => a.d - b.d);
+      const target = sorted[0];
+      let score = 0.9;
+      const why = [];
+      const add = (value, reason) => { score += value; why.push([value, reason]); };
+      if (target) {
+        const laneFit = clamp(1 - Math.abs(x - target.point.x) / (CELL * 4.8), 0, 1);
+        add(laneFit * 2.1, 'Отряд выдвигается к точке захвата');
+        if (target.point.owner !== side) add(target.point.owner ? 1.0 : 0.65, target.point.owner ? 'Давление на точку соперника' : 'Нейтральную точку можно захватить');
+        const nearbyPointEnemies = enemies.filter((unit) => distance(unit.x, unit.y, target.point.x, target.point.y) <= CELL * 2.5).length;
+        const nearbyPointAllies = allies.filter((unit) => distance(unit.x, unit.y, target.point.x, target.point.y) <= CELL * 2.5).length;
+        if (nearbyPointEnemies > nearbyPointAllies) add(1.2, 'Нужно оспорить точку под давлением');
+        if (nearbyPointEnemies > 0 && nearbyPointAllies === 0 && role === 'tank') add(0.7, 'Тяжёлая фигура поможет удержать точку');
+      }
+      const nearbyAllies = allies.filter((unit) => distance(unit.x, unit.y, x, y) <= CELL * 3).length;
+      const attackers = enemies.filter((unit) => distance(unit.x, unit.y, x, y) <= Math.max(CELL * 1.4, (unit.cfg.range || 0) * 0.5));
+      const unprotected = attackers.length > nearbyAllies;
+      if (nearbyAllies > 0) add(Math.min(0.75, nearbyAllies * 0.25), 'Подкрепление действует вместе с отрядом');
+      if (unprotected) add(-Math.min(2.5, attackers.length * 1.2), 'Фигура рискует погибнуть без поддержки');
+      if (role === 'ranged' || role === 'archer') {
+        if (nearbyAllies > 0) add(0.35, 'Стрелок поддерживает союзников');
+        else if (attackers.length) add(-0.5, 'Стрелка легко достать');
+      }
+      if (role === 'tank' && attackers.length) add(0.45, 'Тяжёлая фигура принимает удар');
+      const risk = unprotected && attackers.length >= 2 && candidateCfg.hp < 300 ? 1 : 0;
+      const top = why.slice().sort((a, b) => Math.abs(b[0]) - Math.abs(a[0]))[0];
+      const contested = target && enemies.some((unit) => distance(unit.x, unit.y, target.point.x, target.point.y) <= CELL * 2.5);
+      return {
+        score,
+        risk,
+        why: top?.[1] || 'Отряд занимает выгодную позицию',
+        difficult: !!contested && nearbyAllies > 0 && score >= 2.2,
+        swing: !!contested && score >= 3.4,
+        decisive: !!contested && score >= 4.4,
+      };
+    };
+    const current = cellScore(type, cfg, c, r);
+    let bestScore = current.score;
+    if (compareAlternatives) {
+      const hand = battle.players[side]?.hand || [type];
+      for (const candidateType of new Set([...hand, type])) {
+        const candidateCfg = battle.config(candidateType, side);
+        if (!candidateCfg || candidateCfg.obstacle || candidateCfg.spell || candidateCfg.squad || candidateType === 'king') continue;
+        if ((battle.players[side].cooldowns[candidateType] || 0) > battle.now) continue;
+        for (let row = 0; row < battle.rows; row++) for (let column = 0; column < battle.cols; column++) {
+          if (Math.abs(battle.cellX(column) - zone.x) > zone.halfW || Math.abs(battle.cellY(row) - zone.y) > zone.halfH) continue;
+          if (battle.blocked(column, row, candidateType)) continue;
+          const alternative = cellScore(candidateType, candidateCfg, column, row);
+          bestScore = Math.max(bestScore, alternative.score - (alternative.risk ? 3 : 0));
+        }
+      }
+    }
+    const grade = classifyMove({
+      score: current.score,
+      bestScore,
+      risk: current.risk,
+      missedOpportunity: bestScore - current.score >= 1.35,
+      difficult: current.difficult,
+      swing: current.swing,
+      decisive: current.decisive && bestScore - current.score <= 0.12,
+    });
+    return { grade, score: current.score, bestScore, why: current.why };
   }
   kill(battle, side, victim, src) {
     const now = battle.now;
@@ -303,21 +394,12 @@ export class Score {
     if (n >= 4) add(2.6, 'Серия из четырёх убийств');
     else if (n === 3) add(1.6, 'Тройное убийство');
     else if (n === 2) add(0.8, 'Двойное убийство');
-    const grade =
-      sc < 0.5
-        ? 'mistake'
-        : sc < 1
-          ? 'inaccuracy'
-          : sc < 1.9
-            ? 'good'
-            : sc < 2.7
-              ? 'excellent'
-              : sc < 3.6
-                ? 'best'
-                : sc < 4.8
-                  ? 'great'
-                  : 'brilliant';
-    const g2 = grade === 'mistake' || grade === 'inaccuracy' ? 'good' : grade;
+    const g2 = classifyMove({
+      score: sc,
+      bestScore: sc + (n >= 3 ? 0.1 : 0.45),
+      swing: n >= 3 || vc >= kc + 3,
+      decisive: n >= 4 && sc >= 4.8,
+    });
     this.ratings[g2]++;
     let top = null;
     why.forEach((w) => {
