@@ -1,6 +1,8 @@
 import {
   TYPES,
   TOWER,
+  W,
+  H,
   COLS,
   ROWS,
   CELL,
@@ -13,8 +15,6 @@ import {
   FOUR_PLAYER_SIDES,
   FOUR_PLAYER_TEAMS,
   cardConfig,
-  cellX,
-  cellY,
   distance,
   between,
   clamp,
@@ -60,12 +60,15 @@ function player({ deck, masters = [], mana = 0, energy = 1, mode = 'standard' })
   const cardPool = mode === 'strategy'
     ? deck.filter((type) => TYPES[type] && !TYPES[type].obstacle && !TYPES[type].spell && !TYPES[type].squad && type !== 'king')
     : deck;
-  const usableDeck = cardPool.length ? cardPool : ['peasant', 'pawn', 'knight'];
+  const usableDeck = mode === 'strategy' && cardPool.length < 3 ? ['peasant', 'pawn', 'knight'] : cardPool;
   return {
     deck: usableDeck.slice(),
     masters: new Set(masters),
     hand: startHand(usableDeck),
     cooldowns: {},
+    rerollReadyAt: 0,
+    buildReadyAt: 0,
+    orders: {},
     rev: 0,
     mana,
     energy,
@@ -80,6 +83,14 @@ export class Battle {
   constructor({ mode, white, black, format = 'duel', players: playerSeats = null }) {
     this.mode = mode;
     this.format = format;
+    this.cols = mode === 'strategy' ? COLS * 2 : COLS;
+    this.rows = mode === 'strategy' ? ROWS * 2 : ROWS;
+    this.bw = this.cols * CELL;
+    this.bh = this.rows * CELL;
+    this.bx = mode === 'strategy' ? W / 2 - this.bw / 2 : BX;
+    this.by = mode === 'strategy' ? H / 2 - this.bh / 2 : BY;
+    this.cellX = (c) => this.bx + (c + 0.5) * CELL;
+    this.cellY = (r) => this.by + (r + 0.5) * CELL;
     this.sides = format === 'ffa4' || format === 'teams4' ? FOUR_PLAYER_SIDES.slice() : ['white', 'black'];
     this.players = format === 'ffa4' || format === 'teams4'
       ? Object.fromEntries(this.sides.map((side) => [side, player({ ...(playerSeats?.[side] || white || black), mode })]))
@@ -94,14 +105,16 @@ export class Battle {
     this.controlPoints = mode === 'strategy' && format === 'duel'
       ? [-1, 1].map((direction) => ({
           id: direction < 0 ? 'west' : 'east',
-          x: BX + BW / 2 + direction * CELL * 2.1,
-          y: BY + BH / 2,
+          x: this.bx + this.bw / 2 + direction * CELL * 4.2,
+          y: this.by + this.bh / 2,
           radius: CELL * 0.95,
           owner: null,
           progress: 0,
         }))
       : [];
     this.towers = this.sides.map((side) => new Tower(this, side));
+    this.terrain = [];
+    if (mode === 'strategy' && format === 'duel') this.createStrategyTerrain();
     this.eliminated = new Set();
     this.winnerTeam = null;
     this.events = [];
@@ -113,8 +126,29 @@ export class Battle {
     this.kingDeaths = {};
     this.killer = null;
     if (mode === 'duck') {
-      this.duck = this.addUnit(BX + BW / 2, BY + BH / 2 + CELL * 0.2, 'neutral', 'duck');
+      this.duck = this.addUnit(this.bx + this.bw / 2, this.by + this.bh / 2 + CELL * 0.2, 'neutral', 'duck');
       this.duckCd = 7500;
+    }
+  }
+  createStrategyTerrain() {
+    const props = [
+      [4, 5, 'tree'], [5, 5, 'tree'], [4, 14, 'tree'], [5, 14, 'tree'],
+      [26, 5, 'tree'], [27, 5, 'tree'], [26, 14, 'tree'], [27, 14, 'tree'],
+      [15, 4, 'rock'], [16, 4, 'rock'], [15, 15, 'rock'], [16, 15, 'rock'],
+    ];
+    for (const [c, r, kind] of props) {
+      const type = kind === 'tree' ? 'tree' : 'wall';
+      const prop = this.addUnit(this.cellX(c), this.cellY(r), 'neutral', type);
+      prop.terrain = true;
+      prop.terrainKind = kind;
+      prop.cfg = {
+        ...prop.cfg,
+        ai: 'static', speed: 0, obstacle: true, indestructible: true, decay: 0,
+        halfW: kind === 'tree' ? CELL * 0.34 : CELL * 0.42,
+        halfH: kind === 'tree' ? CELL * 0.34 : CELL * 0.35,
+      };
+      prop.hp = prop.max = 999999;
+      this.terrain.push(prop);
     }
   }
   home(side) {
@@ -122,11 +156,11 @@ export class Battle {
       const right = side === 'ne' || side === 'se';
       const bottom = side === 'se' || side === 'sw';
       return {
-        x: BX + (right ? COLS - 1.1 : 1.1) * CELL,
-        y: BY + (bottom ? ROWS - 1.1 : 1.1) * CELL,
+        x: this.bx + (right ? this.cols - 1.1 : 1.1) * CELL,
+        y: this.by + (bottom ? this.rows - 1.1 : 1.1) * CELL,
       };
     }
-    return { x: BX + BW / 2, y: BY + (side === 'white' ? ROWS - 0.9 : 0.9) * CELL };
+    return { x: this.bx + this.bw / 2, y: this.by + (side === 'white' ? this.rows - 0.9 : 0.9) * CELL };
   }
   teamOf(side) {
     if (this.format === 'teams4') return FOUR_PLAYER_TEAMS[side];
@@ -169,8 +203,8 @@ export class Battle {
   }
   forward(side) {
     const home = this.home(side);
-    let x = BX + BW / 2 - home.x;
-    let y = BY + BH / 2 - home.y;
+    let x = this.bx + this.bw / 2 - home.x;
+    let y = this.by + this.bh / 2 - home.y;
     const length = Math.hypot(x, y) || 1;
     return { x: x / length, y: y / length };
   }
@@ -184,13 +218,22 @@ export class Battle {
       .filter((tower) => this.isEnemy(tower.side, side) && !tower.dead && !this.eliminated.has(tower.side))
       .sort((a, b) => distance(x, y, a.x, a.y) - distance(x, y, b.x, b.y))[0] || null;
   }
+  squadZone(side, squad) {
+    const bottom = side === 'white';
+    return {
+      x: this.bx + this.bw / 2 + (squad === 0 ? -4.8 : 4.8) * CELL,
+      y: this.by + (bottom ? this.rows - 1.25 : 1.25) * CELL,
+      halfW: CELL * 1.15,
+      halfH: CELL * 0.65,
+    };
+  }
   deploymentZone(side, c, r) {
     if (this.format !== 'ffa4' && this.format !== 'teams4')
-      return side === 'white' ? r >= ROWS / 2 : r < ROWS / 2;
-    return (side === 'nw' && c < COLS / 2 && r < ROWS / 2) ||
-      (side === 'ne' && c >= COLS / 2 && r < ROWS / 2) ||
-      (side === 'se' && c >= COLS / 2 && r >= ROWS / 2) ||
-      (side === 'sw' && c < COLS / 2 && r >= ROWS / 2);
+      return side === 'white' ? r >= this.rows / 2 : r < this.rows / 2;
+    return (side === 'nw' && c < this.cols / 2 && r < this.rows / 2) ||
+      (side === 'ne' && c >= this.cols / 2 && r < this.rows / 2) ||
+      (side === 'se' && c >= this.cols / 2 && r >= this.rows / 2) ||
+      (side === 'sw' && c < this.cols / 2 && r >= this.rows / 2);
   }
   delay(ms, fn) {
     this.tasks.push({ at: this.now + ms, fn });
@@ -202,8 +245,8 @@ export class Battle {
     return cardConfig(type, this.players[side]?.masters.has(type));
   }
   busy(c, r) {
-    const x = cellX(c),
-      y = cellY(r);
+    const x = this.cellX(c),
+      y = this.cellY(r);
     return this.units.some((u) =>
       u.cfg.obstacle
         ? Math.abs(x - u.x) < u.cfg.halfW + CELL * 0.05 && Math.abs(y - u.y) < u.cfg.halfH + CELL * 0.1
@@ -213,19 +256,58 @@ export class Battle {
   blocked(c, r, type) {
     if (TYPES[type].squad || TYPES[type].spell) return false;
     if (type === 'wall') {
-      const left = Math.min(c, COLS - 2);
+      const left = Math.min(c, this.cols - 2);
       return this.busy(left, r) || this.busy(left + 1, r);
     }
     return this.busy(c, r);
   }
 
   // Only the connection owner supplies `side`. Never accept stats/energy/targets from a client.
-  play(side, { rev, slot, card, c, r }) {
+  play(side, { actionType = 'summon', rev, slot, card, c, r, buildType, squad = 0 }) {
     const p = this.players[side];
     if (this.winner || this.draw || !p) return 'inactive';
-    if (!Number.isInteger(slot) || slot < 0 || slot >= p.hand.length || rev !== p.rev || card !== p.hand[slot])
-      return 'hand';
-    if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || c >= COLS || r < 0 || r >= ROWS) return 'bounds';
+    if (rev !== p.rev) return 'hand';
+    if (this.mode === 'strategy' && actionType === 'command') {
+      if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || c >= this.cols || r < 0 || r >= this.rows) return 'bounds';
+      if (squad !== 0 && squad !== 1) return 'command';
+      const units = this.units.filter((u) => u.side === side && u.squad === squad && !u.dead && !u.cfg.obstacle && u.cfg.speed > 0);
+      if (!units.length) return 'noUnits';
+      const target = { x: this.cellX(c), y: this.cellY(r) };
+      p.orders[squad] = target;
+      for (const u of units) u.order = { ...target };
+      this.emit('order', target.x, target.y, { side, squad });
+      return null;
+    }
+    if (this.mode === 'strategy' && actionType === 'reroll') {
+      if (this.now < p.rerollReadyAt) return 'cooldown';
+      const next = startHand(p.deck);
+      if (next.length !== 3) return 'card';
+      p.hand = next;
+      p.rev++;
+      p.rerollReadyAt = this.now + 8000;
+      return null;
+    }
+    if (this.mode === 'strategy' && actionType === 'build') {
+      if (!['wall', 'tree', 'archer', 'cannon'].includes(buildType)) return 'card';
+      if (this.now < p.buildReadyAt) return 'cooldown';
+      if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || c >= this.cols || r < 0 || r >= this.rows) return 'bounds';
+      const x = this.cellX(c), y = this.cellY(r);
+      const available = this.controlPoints.some((point) => point.owner === side && distance(x, y, point.x, point.y) <= CELL * 2.4);
+      if (!available) return 'buildZone';
+      if (this.blocked(c, r, buildType)) return 'busy';
+      this.spawn(c, r, side, buildType);
+      p.buildReadyAt = this.now + 5000;
+      p.rev++;
+      return null;
+    }
+    if (actionType !== 'summon') return 'card';
+    if (!Number.isInteger(slot) || slot < 0 || slot >= p.hand.length || card !== p.hand[slot]) return 'hand';
+    if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || c >= this.cols || r < 0 || r >= this.rows) return 'bounds';
+    if (this.mode === 'strategy' && squad !== 0 && squad !== 1) return 'command';
+    if (this.mode === 'strategy') {
+      const zone = this.squadZone(side, squad);
+      if (Math.abs(this.cellX(c) - zone.x) > zone.halfW || Math.abs(this.cellY(r) - zone.y) > zone.halfH) return 'squadZone';
+    }
     const cfg = this.config(card, side);
     if (this.mode !== 'strategy' && !cfg.spell && !cfg.squad && !this.deploymentZone(side, c, r)) return 'half';
     if (this.mode === 'strategy' && (cfg.obstacle || cfg.spell || cfg.squad || card === 'king')) return 'card';
@@ -245,7 +327,7 @@ export class Battle {
     p.rev++;
     this.playLog.push({ seq: ++this.playSequence, side, rev: p.rev, cost: cfg.cost, tempo });
     if (this.playLog.length > 128) this.playLog.shift();
-    this.spawn(c, r, side, card);
+    this.spawn(c, r, side, card, squad);
     return null;
   }
   addUnit(x, y, side, type) {
@@ -253,9 +335,9 @@ export class Battle {
     this.units.push(u);
     return u;
   }
-  spawn(c, r, side, type) {
-    const x = type === 'wall' ? BX + (Math.min(c, COLS - 2) + 1) * CELL : cellX(c),
-      y = cellY(r);
+  spawn(c, r, side, type, squad = 0) {
+    const x = type === 'wall' ? this.bx + (Math.min(c, this.cols - 2) + 1) * CELL : this.cellX(c),
+      y = this.cellY(r);
     const cfg = this.config(type, side);
     if (cfg.spell) {
       this.emit('potion', x, y, { type, side });
@@ -263,14 +345,23 @@ export class Battle {
     } else if (cfg.squad) {
       for (let i = 0; i < cfg.squad; i++) {
         const offset = (i - (cfg.squad - 1) / 2) * CELL * 0.7;
-        const u = this.addUnit(clamp(x + offset, BX + CELL * 0.4, BX + BW - CELL * 0.4), y, side, cfg.unit);
+        const u = this.addUnit(clamp(x + offset, this.bx + CELL * 0.4, this.bx + this.bw - CELL * 0.4), y, side, cfg.unit);
+        if (this.mode === 'strategy') u.squad = squad;
         u.landed = false;
         u.landTime = this.now + 1150;
       }
     } else {
-      this.addUnit(x, y, side, type);
+      const u = this.addUnit(x, y, side, type);
+      if (this.mode === 'strategy') {
+        u.squad = squad;
+        u.order = this.players[side].orders[squad] ? { ...this.players[side].orders[squad] } : null;
+      }
       if (cfg.twin && Math.random() < cfg.twin) {
-        this.addUnit(clamp(x + CELL * 0.6, BX + CELL * 0.4, BX + BW - CELL * 0.4), y, side, type);
+        const twin = this.addUnit(clamp(x + CELL * 0.6, this.bx + CELL * 0.4, this.bx + this.bw - CELL * 0.4), y, side, type);
+        if (this.mode === 'strategy') {
+          twin.squad = squad;
+          twin.order = this.players[side].orders[squad] ? { ...this.players[side].orders[squad] } : null;
+        }
         this.emit('note', x, y, { text: 'Двойня!' });
       }
     }
@@ -311,11 +402,11 @@ export class Battle {
     if (this.format === 'duel' && src?.side === enemy) this.players[enemy].score.kill(this, enemy, u, src);
   }
   visibleTo(side, u) {
-    if (this.mode !== 'strategy' || this.isAlly(u.side, side)) return true;
+    if (u.terrain || this.mode !== 'strategy' || this.isAlly(u.side, side)) return true;
     const home = this.home(side);
-    const towardHomeX = home.x - (BX + BW / 2);
-    const towardHomeY = home.y - (BY + BH / 2);
-    const ownTerritory = (u.x - (BX + BW / 2)) * towardHomeX + (u.y - (BY + BH / 2)) * towardHomeY >= 0;
+    const towardHomeX = home.x - (this.bx + this.bw / 2);
+    const towardHomeY = home.y - (this.by + this.bh / 2);
+    const ownTerritory = (u.x - (this.bx + this.bw / 2)) * towardHomeX + (u.y - (this.by + this.bh / 2)) * towardHomeY >= 0;
     if (ownTerritory) return true;
     const near = (s) => this.isAlly(s.side, side) && !s.dead && distance(s.x, s.y, u.x, u.y) <= CELL * 3.5;
     return this.towers.some(near) || this.units.some((s) => s.landed && !s.cfg.obstacle && near(s));
@@ -330,8 +421,8 @@ export class Battle {
       pool.length && Math.random() < 0.55
         ? pickOf(pool)
         : {
-            x: between(BX + CELL * 2, BX + BW - CELL * 2),
-            y: between(BY + CELL * 2, BY + BH - CELL * 2),
+            x: between(this.bx + CELL * 2, this.bx + this.bw - CELL * 2),
+            y: between(this.by + CELL * 2, this.by + this.bh - CELL * 2),
           };
     this.duck.startJump(target.x, target.y, TYPES.duck.stompDmg, null);
     this.duck.note('КРЯ!');
@@ -421,14 +512,14 @@ export class Battle {
     const ny = b.y + (b.vy / b.speed) * step;
     let bounced = false;
     const edge = CELL * 0.36;
-    if (nx < BX + edge || nx > BX + BW - edge) {
+    if (nx < this.bx + edge || nx > this.bx + this.bw - edge) {
       b.vx *= -1;
-      b.x = clamp(nx, BX + edge, BX + BW - edge);
+      b.x = clamp(nx, this.bx + edge, this.bx + this.bw - edge);
       bounced = true;
     } else b.x = nx;
-    if (ny < BY + edge || ny > BY + BH - edge) {
+    if (ny < this.by + edge || ny > this.by + this.bh - edge) {
       b.vy *= -1;
-      b.y = clamp(ny, BY + edge, BY + BH - edge);
+      b.y = clamp(ny, this.by + edge, this.by + this.bh - edge);
       bounced = true;
     } else b.y = ny;
     if (bounced) b.bounces--;
@@ -506,8 +597,8 @@ export class Battle {
           if (b.knock && t.moveTo && !t.dead && t.type !== 'king' && !t.airborne) {
             const ux = t.x - b.src.x, uy = t.y - b.src.y, d = Math.hypot(ux, uy) || 1, m = CELL * 0.4;
             t.moveTo(
-              clamp(t.x + (ux / d) * b.knock, BX + m, BX + BW - m),
-              clamp(t.y + (uy / d) * b.knock, BY + m, BY + BH - m),
+              clamp(t.x + (ux / d) * b.knock, this.bx + m, this.bx + this.bw - m),
+              clamp(t.y + (uy / d) * b.knock, this.by + m, this.by + this.bh - m),
               280,
             );
             t.frozenT = Math.max(t.frozenT, 380);
@@ -586,9 +677,14 @@ export class Battle {
       team: this.teamOf(side),
       eliminated: [...this.eliminated],
       time: Math.round(this.now),
+      board: { cols: this.cols, rows: this.rows, bx: this.bx, by: this.by, bw: this.bw, bh: this.bh, cell: CELL },
       rev: p.rev,
       hand: p.hand.slice(),
       cooldowns: { ...p.cooldowns },
+      rerollReadyAt: p.rerollReadyAt,
+      buildReadyAt: p.buildReadyAt,
+      orders: Object.fromEntries(Object.entries(p.orders).map(([group, order]) => [group, { ...order }])),
+      squadZones: this.mode === 'strategy' ? [0, 1].map((squad) => ({ squad, ...this.squadZone(side, squad) })) : [],
       mana: p.mana,
       playEvents: this.playLog.map((play) => ({ ...play })),
       enemyMana: this.players[enemySide]?.mana ?? 0,
@@ -605,6 +701,10 @@ export class Battle {
       units: this.units.filter(visible).map((u) => ({
         ...pos(u),
         type: u.type,
+        terrain: u.terrain || undefined,
+        terrainKind: u.terrain ? u.terrainKind : undefined,
+        squad: this.mode === 'strategy' && u.side === side ? u.squad : undefined,
+        order: this.mode === 'strategy' && u.side === side && u.order ? { ...u.order } : undefined,
         hp: round(u.hp),
         master: u.cfg.master,
         look: u.look,

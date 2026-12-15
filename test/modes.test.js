@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Battle } from '../public/battle.js';
-import { MODES, payout } from '../public/rules.js';
+import { CELL, MODES, payout } from '../public/rules.js';
 
 const deck = ['peasant', 'pawn', 'soldier'];
 const create = (mode = 'strategy') => new Battle({
@@ -30,13 +30,15 @@ test('strategy uses repeatable combat-only cards, free summons and per-piece coo
   const player = battle.players.white;
   assert.ok(player.hand.every((type) => !['wall', 'freeze'].includes(type)));
   const card = player.hand[0];
-  const playCard = (c, r) => battle.play('white', { rev: player.rev, slot: 0, card, c, r });
-  assert.equal(playCard(2, 2), null);
+  const zone = battle.squadZone('white', 0);
+  const c = Math.floor((zone.x - battle.bx) / CELL), r = Math.floor((zone.y - battle.by) / CELL);
+  const playCard = (column) => battle.play('white', { rev: player.rev, slot: 0, card, c: column, r, squad: 0 });
+  assert.equal(playCard(c), null);
   assert.equal(player.mana, 0);
   assert.equal(player.hand[0], card, 'the card remains available for another summon');
-  assert.equal(playCard(3, 2), 'cooldown');
+  assert.equal(playCard(c - 1), 'cooldown');
   advance(battle, 3600);
-  assert.equal(playCard(4, 2), null);
+  assert.equal(playCard(c - 1), null);
 });
 
 test('strategy exposes two neutral capture points and reports them in authoritative frames', () => {

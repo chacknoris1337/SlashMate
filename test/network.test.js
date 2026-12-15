@@ -106,6 +106,9 @@ test('one FIFO, cancellation, separate pairs, authoritative input, reconnect and
   const url = await server(t);
   const bad = await guest(url, { ...join(), deck: ['king', 'pawn', 'pawn'] });
   assert.equal((await bad.read('error')).code, 'deck');
+  const unsupportedStrategyFormat = await guest(url, { ...join('strategy'), format: 'teams4' });
+  assert.equal((await unsupportedStrategyFormat.read('error')).code, 'mode');
+  unsupportedStrategyFormat.socket.close();
   const cancelled = await guest(url, join());
   await cancelled.read('queued');
   const closed = once(cancelled.socket, 'close');
@@ -123,7 +126,7 @@ test('one FIFO, cancellation, separate pairs, authoritative input, reconnect and
   assert.equal(other.mode, 'strategy');
   const first = await white.read('state', playing);
   assert.equal(first.mana, 0);
-  assert.equal(first.units.length, 0);
+  assert.ok(first.units.every((unit) => unit.side === 'neutral' && unit.terrain), 'strategy begins with neutral terrain only');
   assert.ok(!Object.hasOwn(first, 'enemyHand'));
   white.send({ ...play, slot: first.hand.indexOf('rook'), card: 'rook', mana: 20 });
   assert.equal((await white.read('denied')).code, 'mana');
@@ -144,7 +147,7 @@ test('one FIFO, cancellation, separate pairs, authoritative input, reconnect and
   assert.equal(g.rev, 0);
   assert.ok(!g.events.some((e) => e.kind === 'rating'));
   const isolated = await other.white.read('state', (s) => s.time >= f.time);
-  assert.equal(isolated.units.length, 0);
+  assert.ok(isolated.units.every((unit) => unit.side === 'neutral' && unit.terrain), 'other strategy match units remain isolated');
   other.white.send({ type: 'leave' });
   await other.black.read('result');
 

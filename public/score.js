@@ -34,7 +34,7 @@ export class Score {
     this.points += GRADES[grade].pts;
     this.recentPlays.push({ t: battle.now, type });
     if (this.recentPlays.length > 12) this.recentPlays.shift();
-    battle.emit('rating', cellX(c), cellY(r), { grade, why, side });
+    battle.emit('rating', battle.cellX(c), battle.cellY(r), { grade, why, side });
     return GRADES[grade].pts;
   }
   summary() {
@@ -42,6 +42,7 @@ export class Score {
     return { ratings, points, killed, lost };
   }
   evaluate(battle, side, type, c, r, manaBefore, cfg) {
+    if (battle.mode === 'strategy') return { grade: 'good', why: 'Подкрепление стратегического отряда' };
     if (battle.format === 'ffa4' || battle.format === 'teams4') {
       const x = cellX(c), y = cellY(r);
       const enemies = battle.units.filter((unit) => battle.isEnemy(unit.side, side) && unit.landed && !unit.dead && !unit.cfg.obstacle);

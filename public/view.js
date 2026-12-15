@@ -1,4 +1,4 @@
-import { CELL, TYPES, TOWER, clamp, mirrorY, other } from './rules.js';
+import { CELL, TYPES, TOWER, clamp, other } from './rules.js';
 import { SFX } from './audio.js';
 import { PieceSprite, TowerSprite } from './sprites.js';
 
@@ -37,12 +37,17 @@ export class BattleView {
     this.bullets = new Map();
     this.zones = new Map();
     this.controlPoints = new Map();
+    this.orderMarkers = new Map();
+    this.squadZones = new Map();
+    this.terrainViews = new Map();
     this.lastTime = null;
     if (scene.mode === 'strategy') scene.setupFog(format, side);
   }
 
   y(value) {
-    return this.flip ? mirrorY(value) : value;
+    if (!this.flip) return value;
+    const board = this.s.boardConfig;
+    return board.by * 2 + board.rows * board.cell - value;
   }
   side(value) {
     if (this.flip && value !== 'neutral') return other(value);
@@ -85,6 +90,39 @@ export class BattleView {
         .setDisplaySize(Math.max(1, point.radius * 1.35 * Math.min(1, Math.abs(point.progress))), 6)
         .setFillStyle(point.progress < 0 ? 0xff8181 : 0x8fd3ff);
     }
+    for (const zone of frame.squadZones || []) {
+      let marker = this.squadZones.get(zone.squad);
+      const y = this.y(zone.y), color = zone.squad === 0 ? 0x6ecbff : 0xffd166;
+      if (!marker) {
+        marker = {
+          rect: s.add.rectangle(zone.x, y, zone.halfW * 2, zone.halfH * 2, color, 0.09)
+            .setStrokeStyle(3, color, 0.7).setDepth(1),
+          label: s.add.text(zone.x, y, zone.squad === 0 ? 'ОТРЯД A' : 'ОТРЯД B', {
+            fontFamily: 'Georgia, serif', fontSize: '14px', color: zone.squad === 0 ? '#9ad7ff' : '#ffe08a',
+            stroke: '#141a28', strokeThickness: 4,
+          }).setOrigin(0.5).setDepth(2),
+        };
+        this.squadZones.set(zone.squad, marker);
+      }
+      marker.rect.setPosition(zone.x, y);
+      marker.label.setPosition(zone.x, y);
+    }
+    for (const [group, order] of Object.entries(frame.orders || {})) {
+      let marker = this.orderMarkers.get(group);
+      const y = this.y(order.y),
+        color = Number(group) === 0 ? 0x76d7ff : 0xffd166;
+      if (!marker) {
+        marker = {
+          ring: s.add.circle(order.x, y, CELL * 0.28, color, 0.15).setStrokeStyle(4, color, 1).setDepth(8),
+          label: s.add.text(order.x, y, Number(group) === 0 ? 'A' : 'B', {
+            fontFamily: 'Georgia, serif', fontSize: '19px', fontStyle: 'bold', color: '#ffffff', stroke: '#10151f', strokeThickness: 5,
+          }).setOrigin(0.5).setDepth(9),
+        };
+        this.orderMarkers.set(group, marker);
+      }
+      marker.ring.setPosition(order.x, y);
+      marker.label.setPosition(order.x, y);
+    }
     for (const t of frame.towers) {
       live.add(t.id);
       let tower = this.towers.get(t.id);
@@ -97,6 +135,39 @@ export class BattleView {
     }
     for (const data of frame.units) {
       live.add(data.id);
+      if (data.terrain) {
+        let prop = this.terrainViews.get(data.id);
+        if (!prop) {
+          const g = s.add.graphics().setDepth(7);
+          g.fillStyle(0x10151f, 0.28);
+          g.fillEllipse(0, CELL * 0.28, CELL * 1.3, CELL * 0.45);
+          if (data.terrainKind === 'tree') {
+            g.fillStyle(0x60452d, 1);
+            g.fillRoundedRect(-CELL * 0.11, -CELL * 0.02, CELL * 0.22, CELL * 0.7, 5);
+            g.fillStyle(0x254c36, 1);
+            g.fillCircle(-CELL * 0.2, -CELL * 0.26, CELL * 0.39);
+            g.fillCircle(CELL * 0.18, -CELL * 0.32, CELL * 0.42);
+            g.fillStyle(0x39764b, 1);
+            g.fillCircle(-CELL * 0.03, -CELL * 0.46, CELL * 0.34);
+            g.fillStyle(0x76a868, 0.8);
+            g.fillCircle(-CELL * 0.15, -CELL * 0.52, CELL * 0.12);
+          } else {
+            g.fillStyle(0x59616a, 1);
+            g.fillPoints([
+              { x: -CELL * 0.48, y: CELL * 0.15 }, { x: -CELL * 0.35, y: -CELL * 0.24 },
+              { x: -CELL * 0.08, y: -CELL * 0.46 }, { x: CELL * 0.34, y: -CELL * 0.34 },
+              { x: CELL * 0.5, y: CELL * 0.12 }, { x: CELL * 0.28, y: CELL * 0.32 },
+              { x: -CELL * 0.3, y: CELL * 0.34 },
+            ], true);
+            g.fillStyle(0x92999d, 0.85);
+            g.fillEllipse(-CELL * 0.09, -CELL * 0.18, CELL * 0.5, CELL * 0.18);
+          }
+          prop = g;
+          this.terrainViews.set(data.id, prop);
+        }
+        prop.setPosition(data.x, this.y(data.y));
+        continue;
+      }
       let u = this.units.get(data.id);
       const y = this.y(data.y),
         start = !u;
@@ -156,6 +227,11 @@ export class BattleView {
       }
       this.units.delete(id);
     }
+    for (const [id, prop] of this.terrainViews)
+      if (!live.has(id)) {
+        prop.destroy();
+        this.terrainViews.delete(id);
+      }
     for (const [id, t] of this.towers)
       if (!live.has(id)) {
         t.fall();
