@@ -754,17 +754,20 @@ const MODES = {
   },
 };
 const GRADES = {
-  blunder: { name: 'Зевок', sym: '??', col: 0xe04a4a, css: '#ff7a7a', pts: -3, sfx: 'rateBad' },
-  mistake: { name: 'Ошибка', sym: '?', col: 0xea7a2c, css: '#ff9a5a', pts: -2, sfx: 'rateMistake' },
-  inaccuracy: { name: 'Неточность', sym: '?!', col: 0xf0a030, css: '#ffc266', pts: -1, sfx: 'rateMid' },
-  good: { name: 'Хороший ход', sym: '!', col: 0x9acd50, css: '#b8e07a', pts: 1, sfx: 'rateGood' },
-  excellent: { name: 'Отличный ход', sym: '✓', col: 0x3fbf6a, css: '#8fe8a8', pts: 1.5, sfx: 'rateExcellent' },
-  best: { name: 'Лучший ход', sym: '★', col: 0x59d98a, css: '#7be39a', pts: 2, sfx: 'rateBest' },
-  great: { name: 'Замечательный ход', sym: '!', col: 0x5aa9ff, css: '#8fc4ff', pts: 3, sfx: 'rateGreat' },
-  brilliant: { name: 'Бриллиантовый ход', sym: '!!', col: 0x2ee6d6, css: '#7ff5ea', pts: 5, sfx: 'rateBrill' },
+  blunder: { name: 'Зевок', description: 'Пустая потеря фигуры или риск проиграть партию', sym: '??', col: 0xe04a4a, css: '#ff7a7a', pts: -3, sfx: 'rateBad' },
+  mistake: { name: 'Ошибка', description: 'Плохой ход, заметно ухудшающий позицию', sym: '?', col: 0xea7a2c, css: '#ff9a5a', pts: -2, sfx: 'rateMistake' },
+  missedChance: { name: 'Упущенный шанс', description: 'Была возможность сыграть значительно сильнее', sym: '?!', col: 0xe58a55, css: '#ffb27f', pts: -1, sfx: 'rateMistake' },
+  inaccuracy: { name: 'Неточность', description: 'Рабочий, но слабый ход, отдающий часть преимущества', sym: '!?', col: 0xf0a030, css: '#ffc266', pts: -1, sfx: 'rateMid' },
+  good: { name: 'Неплохой ход', description: 'Неплохое решение, но есть вариант сильнее', sym: '!', col: 0x9acd50, css: '#b8e07a', pts: 1, sfx: 'rateGood' },
+  theoretical: { name: 'Теоретический', description: 'Известный и логичный ход из типовой позиции', sym: 'book', col: 0xc9a879, css: '#ead0a5', pts: 1.2, sfx: 'rateGood' },
+  excellent: { name: 'Отличный ход', description: 'Сильный ход, немного уступающий лучшему', sym: '✓', col: 0x3fbf6a, css: '#8fe8a8', pts: 1.5, sfx: 'rateExcellent' },
+  best: { name: 'Лучший ход', description: 'Сильнейший найденный вариант для этой ситуации', sym: '★', col: 0x59d98a, css: '#7be39a', pts: 2, sfx: 'rateBest' },
+  difficult: { name: 'Сложный ход', description: 'Непростое решение, против которого трудно играть', sym: '!?', col: 0xa45de0, css: '#d0a1ff', pts: 2.5, sfx: 'rateGreat' },
+  great: { name: 'Замечательный ход', description: 'Ход заметно меняет течение партии', sym: '!', col: 0x5aa9ff, css: '#8fc4ff', pts: 3, sfx: 'rateGreat' },
+  brilliant: { name: 'Бриллиантовый ход', description: 'Сильнейший ход с решающим тактическим эффектом', sym: '!!', col: 0x2ee6d6, css: '#7ff5ea', pts: 5, sfx: 'rateBrill' },
 };
 const pickOf = (a) => a[Math.floor(Math.random() * a.length)];
-const GRADE_ORDER = ['blunder', 'mistake', 'inaccuracy', 'good', 'excellent', 'best', 'great', 'brilliant'];
+const GRADE_ORDER = ['blunder', 'mistake', 'missedChance', 'inaccuracy', 'good', 'theoretical', 'excellent', 'best', 'difficult', 'great', 'brilliant'];
 const ROLE = {
   bishop: 'ranged',
   wizard: 'ranged',

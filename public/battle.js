@@ -314,7 +314,7 @@ export class Battle {
     if (this.mode === 'strategy' && (p.cooldowns[card] || 0) > this.now) return 'cooldown';
     if (this.mode !== 'strategy' && p.mana < cfg.cost) return 'mana';
     if (this.blocked(c, r, card)) return 'busy';
-    const tempo = p.score.play(this, side, card, c, r, p.mana, cfg);
+    const tempo = p.score.play(this, side, card, c, r, p.mana, cfg, squad);
     if (this.mode === 'strategy') p.cooldowns[card] = this.now + 3500;
     else {
       p.mana -= cfg.cost;

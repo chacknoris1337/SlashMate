@@ -4684,11 +4684,30 @@ class Main extends SoloEffects {
       shoutBrilliant();
       this.cameras.main.shake(180, 0.004);
     }
-    const cx = Phaser.Math.Clamp(x, BX + 90, BX + BW - 90),
-      cy = Math.max(BY + 50, y - CELL * 1.2);
+    const board = this.boardConfig || { bx: BX, by: BY, bw: BW, bh: BH, cell: CELL };
+    const cx = Phaser.Math.Clamp(x, board.bx + 90, board.bx + board.bw - 90),
+      cy = Math.max(board.by + 50, y - board.cell * 1.2);
     const c = this.add.container(cx, cy).setDepth(95);
     c.add(this.add.circle(0, 0, 24, g.col).setStrokeStyle(4, 0x14161c));
-    if (g.sym === '★') {
+    if (g.sym === 'book') {
+      const book = this.add.graphics();
+      book.fillStyle(0xfff0d4, 1);
+      book.lineStyle(2, 0x5b4636, 1);
+      book.fillPoints([
+        { x: -16, y: -11 }, { x: -4, y: -8 }, { x: -4, y: 12 }, { x: -16, y: 8 },
+      ], true);
+      book.strokePoints([
+        { x: -16, y: -11 }, { x: -4, y: -8 }, { x: -4, y: 12 }, { x: -16, y: 8 },
+      ], true);
+      book.fillPoints([
+        { x: 16, y: -11 }, { x: 4, y: -8 }, { x: 4, y: 12 }, { x: 16, y: 8 },
+      ], true);
+      book.strokePoints([
+        { x: 16, y: -11 }, { x: 4, y: -8 }, { x: 4, y: 12 }, { x: 16, y: 8 },
+      ], true);
+      book.lineBetween(0, -7, 0, 12);
+      c.add(book);
+    } else if (g.sym === '★') {
       const st = this.add.graphics();
       st.fillStyle(0xffffff, 1);
       st.lineStyle(2, 0x14161c, 1);
@@ -4729,10 +4748,15 @@ class Main extends SoloEffects {
         })
         .setOrigin(0.5),
     );
+    if (g.description)
+      c.add(this.add.text(0, 56, g.description, {
+        fontSize: '14px', color: '#e8ecf3', stroke: '#000', strokeThickness: 4,
+        wordWrap: { width: 330 }, align: 'center',
+      }).setOrigin(0.5, 0));
     if (rm.why && rm.grade !== 'good')
       c.add(
         this.add
-          .text(0, 60, rm.why, {
+          .text(0, 82, rm.why, {
             fontSize: '17px',
             color: '#f1f4fa',
             stroke: '#000',
@@ -5145,17 +5169,20 @@ class Main extends SoloEffects {
         .reverse()
         .forEach((k, i) => {
           const g = GRADES[k],
-            y = H / 2 - 118 + i * 34,
+            column = Math.floor(i / 6),
+            row = i % 6,
+            x = W / 2 + (column === 0 ? -515 : 20),
+            y = H / 2 - 105 + row * 34,
             n = this.ratings[k];
-          pMoves.add(this.add.circle(W / 2 - 250, y, 16, g.col).setStrokeStyle(3, 0x14161c));
-          T(pMoves, W / 2 - 250, y, g.sym, g.sym.length > 1 ? '15px' : '20px', '#ffffff', true);
-          T(pMoves, W / 2 - 218, y, g.name, '24px', g.css, true, 0);
-          pMoves.add(this.add.rectangle(W / 2 + 60, y, 130, 10, 0x0f131c).setOrigin(0, 0.5));
+          pMoves.add(this.add.circle(x, y, 16, g.col).setStrokeStyle(3, 0x14161c));
+          T(pMoves, x, y, g.sym === 'book' ? '▤' : g.sym, g.sym.length > 1 ? '15px' : '20px', '#ffffff', true);
+          T(pMoves, x + 32, y, g.name, '20px', g.css, true, 0);
+          pMoves.add(this.add.rectangle(x + 310, y, 130, 10, 0x0f131c).setOrigin(0, 0.5));
           if (n > 0)
             pMoves.add(
-              this.add.rectangle(W / 2 + 60, y, Math.max(8, (130 * n) / mx), 10, g.col).setOrigin(0, 0.5),
+              this.add.rectangle(x + 310, y, Math.max(8, (130 * n) / mx), 10, g.col).setOrigin(0, 0.5),
             );
-          T(pMoves, W / 2 + 230, y, String(n), '26px', '#f4f7fb', true);
+          T(pMoves, x + 480, y, String(n), '22px', '#f4f7fb', true);
         });
       T(
         pMoves,
