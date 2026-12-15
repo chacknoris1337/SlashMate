@@ -9,6 +9,14 @@ test('match logo stays clear of the left-side menu and draw-offer buttons', asyn
   assert.match(source, /magicText\(this, this\.uiX\(W \/ 2\), this\.uiY\(20\), 'SLASHMATE'/);
 });
 
+test('three saved decks can be switched from play and the inventory editor', async () => {
+  const source = await readFile(new URL('../public/game.js', import.meta.url), 'utf8');
+  assert.match(source, /DECK_PRESETS_KEY = 'cr_deck_presets_v1'/);
+  assert.match(source, /buildDeckSelector\(468, c\)/);
+  assert.match(source, /this\.buildDeckSelector\(116, c\)/);
+  assert.match(source, /selectDeckPreset\(index\)/);
+});
+
 test('the match footer stays below the board and strategy zoom has direct controls', async () => {
   const source = await readFile(new URL('../public/game.js', import.meta.url), 'utf8');
   assert.match(source, /rectangle\(this\.uiX\(W \/ 2\), this\.uiY\(H - 72\), 8000, 144, 0x22262f\)/);
