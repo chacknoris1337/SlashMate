@@ -246,7 +246,7 @@ export class Unit {
         !u.landed ||
         u.stealth ||
         (u.cfg.obstacle && u !== this.wallTarget) ||
-        (this.world.mode === 'fog' && !this.world.visibleTo(this.side, u))
+        (this.world.mode === 'strategy' && !this.world.visibleTo(this.side, u))
       )
         continue;
       const d = distance(this.x, this.y, u.x, u.y);

@@ -243,8 +243,8 @@ test('reserve and potions work on either half; freeze only traps figures present
   assert.equal(b.frame('black').zones[0].type, 'freeze');
 });
 
-test('fog removes remote pieces from the wire; ratings are private', () => {
-  const b = make(['pawn', 'rook', 'queen'], 'fog');
+test('strategy fog removes remote pieces from the wire; ratings are private', () => {
+  const b = make(['pawn', 'rook', 'queen'], 'strategy');
   b.players.black.mana = MAX_MANA;
   play(b, 'black', 'pawn', 0, 0);
   assert.equal(b.frame('white').units.length, 0);
@@ -285,8 +285,9 @@ test('all cards, both mastery variants and all modes run without a browser', () 
     for (let i = 0; i < ALL.length; i += 3) {
       const deck = ALL.slice(i, i + 3);
       const b = new Battle({ mode, white: { deck }, black: { deck, masters: deck } });
-      for (const [idx, card] of deck.entries()) {
-        b.players.white.mana = b.players.black.mana = MAX_MANA;
+      const cards = mode === 'strategy' ? [...new Set(b.players.white.hand)] : deck;
+      for (const [idx, card] of cards.entries()) {
+        if (mode !== 'strategy') b.players.white.mana = b.players.black.mana = MAX_MANA;
         assert.equal(play(b, 'white', card, 3 + idx * 5, 6), null);
         assert.equal(play(b, 'black', card, 3 + idx * 5, 3), null);
       }
