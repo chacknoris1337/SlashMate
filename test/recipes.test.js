@@ -8,7 +8,7 @@ const gameSource = await readFile(new URL('../public/game.js', import.meta.url),
 test('requested crafting recipes use the specified ingredients', () => {
   const recipes = gameSource.slice(gameSource.indexOf('const RECIPES = ['), gameSource.indexOf('];', gameSource.indexOf('const RECIPES = [')));
   const expected = {
-    chancellor: ['queen', 'knight'],
+    chancellor: ['queen', 'ferz'],
     grasshopper: ['jumper', 'jumppot'],
     dabbaba: ['archer', 'stonegen'],
     torpedo: ['rook', 'fire'],
