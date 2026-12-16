@@ -10,7 +10,7 @@ const K_FACTOR = 32;
 const SAVE_KEYS = new Set([
   'cr_settings_v38', 'cr_mute', 'cr_mode_v43', 'cr_deck_v22', 'cr_wins_v22',
   'cr_owned_v28', 'cr_tokens_v28', 'cr_eloclaim_v28', 'cr_crystals_v1', 'cr_season_pass_v1',
-  'cr_airoster_v42', 'cr_mastery_v50', 'cr_recipes_v43', 'cr_beaten_v38',
+  'cr_airoster_v42', 'cr_mastery_v50', 'cr_recipes_v43', 'cr_beaten_v38', 'cr_achievements_v1',
 ]);
 const MAX_SAVE_BYTES = 180 * 1024;
 const SCHEMA = `
