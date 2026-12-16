@@ -13,6 +13,7 @@ import {
   MASTER,
   LEADERS,
   LEADER_RARITY,
+  RARITY_WEIGHTS,
   isLeader,
   MODES,
   GRADES,
@@ -41,7 +42,7 @@ import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
 import { DECK_PRESET_COUNT, normalizeDeckPresets } from './deck-presets.js';
 import { canStartTestMatch, toggleTestDeckPiece, toggleTestMastery } from './test-range.js';
-import { LEADER_DROP_CHANCE, normalizeLeaderInventory, equippedLeader, rollLeaderReward, leaderCollectionCounts, leaderPurchasePrice, purchaseLeader } from './leaders.js';
+import { normalizeLeaderInventory, equippedLeader, rollLeaderReward, leaderCollectionCounts, leaderPurchasePrice, purchaseLeader } from './leaders.js';
 import { Online, denied } from './online.js';
 import { GamePushOnline } from './gamepush-online.js';
 import { searchPanel, matchPanel, multiplayerModePanel } from './online-ui.js';
@@ -251,10 +252,9 @@ const SLOGANS = [
 const RARITY_NAMES = ['Новичковая', 'Начинающая', 'Средняя', 'Продвинутая', 'Экспертная', 'Гроссмейстерская'];
 const RARITY_COLORS = [0x9aa4b5, 0x7be39a, 0x5aa9ff, 0xb36cff, 0xff9f43, 0xffd166];
 const RARITY_CSS = ['#9aa4b5', '#7be39a', '#5aa9ff', '#b36cff', '#ff9f43', '#ffd166'];
-const RARITY_W = [4, 9, 8, 7, 6, 5];
 function weightedPick(pool) {
   pool = pool.filter((t) => !TYPES[t].craftOnly);
-  const ws = pool.map((t) => RARITY_W[TYPES[t].rarity || 0] * (t === 'wall' ? 0.4 : 1));
+  const ws = pool.map((t) => RARITY_WEIGHTS[TYPES[t].rarity || 0] * (t === 'wall' ? 0.4 : 1));
   let tot = ws.reduce((s, x) => s + x, 0),
     r = Math.random() * tot;
   for (let i = 0; i < pool.length; i++) {
@@ -3525,7 +3525,7 @@ class Lobby extends Phaser.Scene {
       const tp = {};
       ALL.filter((t) => !TYPES[t].craftOnly).forEach((t) => {
         const r = TYPES[t].rarity || 0,
-          w = RARITY_W[r] * (t === 'wall' ? 0.4 : 1);
+          w = RARITY_WEIGHTS[r] * (t === 'wall' ? 0.4 : 1);
         tp[r] = (tp[r] || 0) + w;
       });
       const tot = Object.values(tp).reduce((s, x) => s + x, 0);
@@ -3547,7 +3547,7 @@ class Lobby extends Phaser.Scene {
               LOSS_TOK_MIN +
               '–' +
               LOSS_TOK_MAX +
-              ' за поражение. Новая фигура даётся и за каждые 100 ELO.\nДля мастерства нужно 2–4 повтора: чем выше редкость, тем меньше.\nШанс получить 2 карточки из ящика: 25%. Главарь выпадает с шансом ' + Math.round(LEADER_DROP_CHANCE * 100) + '% за карту ящика; все главари, кроме Короля, — гроссмейстерской редкости. Шансы фигур: ' +
+              ' за поражение. Новая фигура даётся и за каждые 100 ELO.\nДля мастерства нужно 2–4 повтора: чем выше редкость, тем меньше.\nШанс получить 2 карточки из ящика: 25%. Главари выпадают вдвое реже обычной фигуры той же редкости; повторно получить уже открытого главаря нельзя. Шансы фигур: ' +
               ch,
             { fontSize: '19px', color: '#d5dbe6', align: 'center', lineSpacing: 4, wordWrap: { width: 1150 } },
           )
