@@ -504,14 +504,20 @@ export class SoloEffects extends Effects {
     const wallsAlive = this.battle.units.filter((u) => u.type === 'wall' && u.side === 'black').length;
     const affordable = [];
     aiHand.forEach((t, i) => {
-      if (TYPES[t].cost <= aiMana && !(t === 'wall' && wallsAlive >= 2)) affordable.push(i);
+      // A played card leaves its slot null for one second before the redraw
+      // lands, and a slow redraw can leave an unknown type: skip both.
+      const cfg = t && TYPES[t];
+      if (cfg && cfg.cost <= aiMana && !(t === 'wall' && wallsAlive >= 2)) affordable.push(i);
     });
     if (!affordable.length) return;
     const counterLeader = this.challenger?.id === 'engine32'
       ? this.battle.units.find((unit) => unit.side === 'white' && isLeader(unit.type) && !unit.dead && unit.landed)
       : null;
     const counterFreeze = counterLeader ? aiHand.findIndex((type, index) => type === 'freeze' && affordable.includes(index)) : -1;
-    const hasPricier = aiHand.some((t) => TYPES[t].cost > aiMana && TYPES[t].cost <= aiMana + 3);
+    const hasPricier = aiHand.some((t) => {
+      const cfg = t && TYPES[t];
+      return Boolean(cfg) && cfg.cost > aiMana && cfg.cost <= aiMana + 3;
+    });
     if (hasPricier && counterFreeze < 0 && Math.random() < 0.45) return;
     const idx = counterFreeze >= 0 ? counterFreeze : Phaser.Utils.Array.GetRandom(affordable),
       type = aiHand[idx];
