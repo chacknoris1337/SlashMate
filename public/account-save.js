@@ -1,7 +1,7 @@
 const SAVE_KEYS = [
   'cr_settings_v38', 'cr_mute', 'cr_mode_v43', 'cr_deck_v22', 'cr_wins_v22',
   'cr_owned_v28', 'cr_tokens_v28', 'cr_eloclaim_v28', 'cr_crystals_v1', 'cr_season_pass_v1',
-  'cr_airoster_v42', 'cr_mastery_v50', 'cr_recipes_v43', 'cr_beaten_v38',
+  'cr_airoster_v42', 'cr_mastery_v50', 'cr_recipes_v43', 'cr_beaten_v38', 'cr_achievements_v1',
 ];
 const SAVE_KEY_SET = new Set(SAVE_KEYS);
 const DIRTY_PREFIX = 'cr_account_save_dirty_v1_';
@@ -67,6 +67,19 @@ async function putLocalSnapshot(id) {
   return data.profile;
 }
 
+function mergeAchievementSave(localValue, remoteValue) {
+  let local = {}, remote = {};
+  try { local = JSON.parse(localValue || '{}') || {}; } catch {}
+  try { remote = JSON.parse(remoteValue || '{}') || {}; } catch {}
+  const merged = {
+    unlocked: [...new Set([...(Array.isArray(remote.unlocked) ? remote.unlocked : []), ...(Array.isArray(local.unlocked) ? local.unlocked : [])])],
+    boxesOpened: Math.max(Number(local.boxesOpened) || 0, Number(remote.boxesOpened) || 0),
+    modesPlayed: [...new Set([...(Array.isArray(remote.modesPlayed) ? remote.modesPlayed : []), ...(Array.isArray(local.modesPlayed) ? local.modesPlayed : [])])],
+    crafted: [...new Set([...(Array.isArray(remote.crafted) ? remote.crafted : []), ...(Array.isArray(local.crafted) ? local.crafted : [])])],
+  };
+  return JSON.stringify(merged);
+}
+
 async function syncAccount(account) {
   if (!account?.id || location.protocol === 'file:') return false;
   accountId = account.id;
@@ -77,19 +90,29 @@ async function syncAccount(account) {
     let dirtyAt = 0;
     try { dirtyAt = Number(JSON.parse(local.getItem(dirtyKey(accountId)) || '{}').at) || 0; } catch {}
 
-    if (!profile || dirtyAt > Number(profile.updatedAt || 0)) {
+    if (!profile) {
+      await putLocalSnapshot(accountId);
+    } else if (dirtyAt > Number(profile.updatedAt || 0)) {
+      const merged = mergeAchievementSave(local.getItem('cr_achievements_v1'), profile.values?.['cr_achievements_v1']);
+      if (merged !== local.getItem('cr_achievements_v1')) local.setItem('cr_achievements_v1', merged);
       await putLocalSnapshot(accountId);
     } else {
+      let mergedAchievementsChanged = false;
       suppress = true;
       try {
         for (const key of SAVE_KEYS) {
-          if (typeof profile.values?.[key] === 'string') local.setItem(key, profile.values[key]);
+          if (key === 'cr_achievements_v1') {
+            const merged = mergeAchievementSave(local.getItem(key), profile.values?.[key]);
+            if (merged !== local.getItem(key)) mergedAchievementsChanged = true;
+            local.setItem(key, merged);
+          } else if (typeof profile.values?.[key] === 'string') local.setItem(key, profile.values[key]);
           else local.removeItem(key);
         }
         local.removeItem(dirtyKey(accountId));
       } finally {
         suppress = false;
       }
+      if (mergedAchievementsChanged) await putLocalSnapshot(accountId);
     }
     installHook();
     return true;

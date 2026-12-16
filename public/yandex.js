@@ -8,7 +8,7 @@ const CLOUD_LOCAL_UPDATED_KEY = 'cr_cloud_save_updated_v1';
 const CLOUD_SAVE_KEYS = [
   'cr_settings_v38', 'cr_mute', 'cr_mode_v43', 'cr_deck_v22', 'cr_wins_v22', 'cr_elo_v25',
   'cr_owned_v28', 'cr_tokens_v28', 'cr_eloclaim_v28', 'cr_crystals_v1', 'cr_season_pass_v1',
-  'cr_airoster_v42', 'cr_mastery_v50', 'cr_recipes_v43', 'cr_beaten_v38',
+  'cr_airoster_v42', 'cr_mastery_v50', 'cr_recipes_v43', 'cr_beaten_v38', 'cr_achievements_v1',
 ];
 const CLOUD_SAVE_KEY_SET = new Set(CLOUD_SAVE_KEYS);
 let cloudPlayer = null;
@@ -228,6 +228,16 @@ function mergeLegacyCloudValues(local, cloud) {
   for (const key of ['cr_owned_v28', 'cr_airoster_v42', 'cr_recipes_v43', 'cr_beaten_v38']) {
     if (local[key] !== undefined || cloud[key] !== undefined)
       merged[key] = mergeJsonArrayValues(local[key], cloud[key]);
+  }
+  if (local.cr_achievements_v1 !== undefined || cloud.cr_achievements_v1 !== undefined) {
+    const a = parseCloudJson(local.cr_achievements_v1) || {},
+      b = parseCloudJson(cloud.cr_achievements_v1) || {};
+    merged.cr_achievements_v1 = JSON.stringify({
+      unlocked: [...new Set([...(b.unlocked || []), ...(a.unlocked || [])])],
+      boxesOpened: Math.max(Number(a.boxesOpened) || 0, Number(b.boxesOpened) || 0),
+      modesPlayed: [...new Set([...(b.modesPlayed || []), ...(a.modesPlayed || [])])],
+      crafted: [...new Set([...(b.crafted || []), ...(a.crafted || [])])],
+    });
   }
   if (local['cr_mastery_v50'] !== undefined || cloud['cr_mastery_v50'] !== undefined) {
     const a = parseCloudJson(local['cr_mastery_v50']) || {};

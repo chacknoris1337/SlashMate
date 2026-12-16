@@ -40,6 +40,17 @@ import { BattleView } from './view.js';
 import { SoloEffects, CHALLENGERS } from './solo.js';
 import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
+import {
+  ACHIEVEMENTS,
+  ACHIEVEMENT_MODES,
+  PAWN_VARIANTS,
+  achievementMilestones,
+  normalizeAchievementState,
+  recordAchievementBoxOpen,
+  recordAchievementMode,
+  recordCraftedAchievementFigure,
+  unlockAchievement,
+} from './achievements.js';
 import { DECK_PRESET_COUNT, normalizeDeckPresets } from './deck-presets.js';
 import { canStartTestMatch, toggleTestDeckPiece, toggleTestMastery } from './test-range.js';
 import { normalizeLeaderInventory, equippedLeader, rollLeaderReward, leaderCollectionCounts, leaderPurchasePrice, purchaseLeader } from './leaders.js';
@@ -864,6 +875,98 @@ function saveBeaten() {
     localStorage.setItem(BEATEN_KEY, JSON.stringify([...beaten]));
   } catch (e) {}
 }
+const ACHIEVEMENTS_KEY = 'cr_achievements_v1';
+let achievementState = (() => {
+  try {
+    return normalizeAchievementState(JSON.parse(localStorage.getItem(ACHIEVEMENTS_KEY)));
+  } catch {
+    return normalizeAchievementState(null);
+  }
+})();
+function saveAchievements() {
+  try { localStorage.setItem(ACHIEVEMENTS_KEY, JSON.stringify(achievementState)); } catch {}
+}
+function updateAchievementButton(scene) {
+  scene?.updateAchievementButton?.();
+}
+function queueAchievementToast(scene, id) {
+  const achievement = ACHIEVEMENTS.find((item) => item.id === id);
+  if (!scene?.add || !scene.tweens || !achievement) return;
+  scene.achievementToastQueue ||= [];
+  scene.achievementToastQueue.push(achievement);
+  showNextAchievementToast(scene);
+}
+function showNextAchievementToast(scene) {
+  if (scene.achievementToastActive || !scene.achievementToastQueue?.length) return;
+  if (scene.sys?.isActive && !scene.sys.isActive()) {
+    scene.achievementToastQueue.length = 0;
+    return;
+  }
+  scene.achievementToastActive = true;
+  const achievement = scene.achievementToastQueue.shift(),
+    root = scene.add.container(W + 190, 165).setDepth(700),
+    panel = scene.add.rectangle(0, 0, 340, 78, 0x141a28, 0.97).setStrokeStyle(3, achievement.color),
+    iconBg = scene.add.circle(-145, 0, 26, achievement.color).setStrokeStyle(3, 0xffffff),
+    icon = scene.add.text(-145, 0, achievement.icon, {
+      fontFamily: 'system-ui, Georgia, serif', fontSize: '29px', color: '#ffffff',
+      stroke: '#111722', strokeThickness: 3,
+    }).setOrigin(0.5),
+    label = scene.add.text(-106, -18, 'ДОСТИЖЕНИЕ ОТКРЫТО', {
+      fontFamily: 'Georgia, serif', fontSize: '12px', color: '#c7ced9',
+    }).setOrigin(0, 0.5),
+    title = scene.add.text(-106, 9, achievement.title, {
+      fontFamily: 'Georgia, serif', fontSize: '18px', color: '#fff4d5',
+      stroke: '#080b11', strokeThickness: 3, wordWrap: { width: 220 },
+    }).setOrigin(0, 0.5);
+  root.add([panel, iconBg, icon, label, title]);
+  scene.tweens.add({ targets: root, x: W - 170, alpha: 1, duration: 320, ease: 'Back.easeOut' });
+  scene.time.delayedCall(2600, () => scene.tweens.add({
+    targets: root, x: W + 190, alpha: 0, duration: 300,
+    onComplete: () => {
+      root.destroy();
+      scene.achievementToastActive = false;
+      showNextAchievementToast(scene);
+    },
+  }));
+  SFX.play('reveal');
+}
+function awardAchievement(id, scene) {
+  if (cheatOn) return false;
+  const result = unlockAchievement(achievementState, id);
+  if (!result.newlyUnlocked) return false;
+  achievementState = result.state;
+  saveAchievements();
+  updateAchievementButton(scene);
+  queueAchievementToast(scene, id);
+  return true;
+}
+function syncAchievementMilestones(scene) {
+  if (cheatOn) return;
+  const collection = leaderCollectionCounts(owned, ownedLeaders),
+    craftable = ALL.filter((type) => TYPES[type].craftOnly),
+    craftOwned = craftable.filter((type) => owned.has(type));
+  const ids = achievementMilestones(achievementState, {
+    figureCount: collection.owned,
+    figureTotal: collection.total,
+    craftOwned,
+    craftable,
+    beaten: [...beaten],
+    hasMastery: [...mastery.done].some((type) => Boolean(MASTER[type])),
+  });
+  ids.forEach((id) => awardAchievement(id, scene));
+}
+function recordAchievementBoxOpened(scene) {
+  if (cheatOn) return;
+  achievementState = recordAchievementBoxOpen(achievementState);
+  saveAchievements();
+  syncAchievementMilestones(scene);
+}
+function recordAchievementModePlayed(mode, scene) {
+  if (cheatOn || !ACHIEVEMENT_MODES.includes(mode)) return;
+  achievementState = recordAchievementMode(achievementState, mode);
+  saveAchievements();
+  syncAchievementMilestones(scene);
+}
 let selectedChallenger = null;
 
 class Boot extends Phaser.Scene {
@@ -1141,7 +1244,7 @@ class Lobby extends Phaser.Scene {
     addFs(this, W - 90, 74);
     addSettings(this, W - 90, canFullscreen() ? 122 : 74);
     this.input.on('pointerdown', (p) => {
-      const scrollable = this.tab === 'inv' || this.tab === 'news' || (this.tab === 'shop' && this.shopMode === 'book');
+      const scrollable = this.tab === 'inv' || this.tab === 'news' || this.tab === 'achievements' || (this.tab === 'shop' && this.shopMode === 'book');
       if (!scrollable || !this.view || p.worldY < this.view.y || p.worldY > this.view.y + this.view.h)
         return;
       this.drag = { y: p.worldY, s: this.scrollY };
@@ -1160,10 +1263,11 @@ class Lobby extends Phaser.Scene {
       });
     });
     this.input.on('wheel', (p, go, dx, dy) => {
-      const scrollable = this.tab === 'inv' || this.tab === 'news' || (this.tab === 'shop' && this.shopMode === 'book');
+      const scrollable = this.tab === 'inv' || this.tab === 'news' || this.tab === 'achievements' || (this.tab === 'shop' && this.shopMode === 'book');
       if (scrollable && this.view) this.setScroll(this.scrollY + dy * 0.6);
     });
     this.show(this.tab);
+    syncAchievementMilestones(this);
     const session = new Online();
     if (session.restore()) this.showSearch(session);
     else if (this.autoSearch) this.findGame();
@@ -1253,6 +1357,14 @@ class Lobby extends Phaser.Scene {
     this.add.rectangle(W / 2, H - 90 + 500, 8000, 1000, 0x121722).setDepth(5);
     this.add.rectangle(W / 2, H - 90, 8000, 4, 0x3b4250).setDepth(5);
     this.nav = {};
+    this.achievementButton = makeButton(this, 160, 34, 230, 44, '', () => {
+      SFX.play('click');
+      this.focus = null;
+      this.show('achievements');
+    }, { fill: 0x252d40, hover: 0x374365, stroke: 0xffd166, size: '17px' });
+    this.achievementButton.box.setDepth(90);
+    this.achievementButton.txt.setDepth(91);
+    this.updateAchievementButton();
     const tabs = [
       ['inv', 'Инвентарь'],
       ['play', 'Играть'],
@@ -1350,8 +1462,67 @@ class Lobby extends Phaser.Scene {
       this.nav[k] = { bg, icon, txt };
     });
   }
+  updateAchievementButton() {
+    if (!this.achievementButton?.txt?.scene) return;
+    const unlocked = achievementState.unlocked.length;
+    this.achievementButton.txt.setText(`🏆 Достижения ${unlocked}/${ACHIEVEMENTS.length}`);
+    this.achievementButton.box.setFillStyle(this.tab === 'achievements' ? 0x3b3650 : 0x252d40);
+  }
+  buildAchievements() {
+    const c = this.content,
+      add = (object) => { c.add(object); return object; };
+    add(magicText(this, W / 2, 40, 'Достижения', { fontSize: '42px' }).setOrigin(0.5));
+    add(this.add.text(W / 2, 78, `${achievementState.unlocked.length} из ${ACHIEVEMENTS.length} открыто`, {
+      fontFamily: 'Georgia, serif', fontSize: '18px', color: '#ffd166',
+    }).setOrigin(0.5));
+    const view = { x: 24, y: 112, w: W - 48, h: H - 224 };
+    this.view = view;
+    const list = this.add.container(0, 0);
+    add(list);
+    if (this.maskG?.scene) this.maskG.destroy();
+    const mask = this.make.graphics({ x: 0, y: 0, add: false });
+    mask.fillStyle(0xffffff).fillRect(view.x, view.y, view.w, view.h);
+    this.maskG = mask;
+    list.setMask(mask.createGeometryMask());
+    const columns = 2, gap = 18, cardW = (view.w - gap) / columns, cardH = 74, step = 84;
+    ACHIEVEMENTS.forEach((achievement, index) => {
+      const col = index % columns, row = Math.floor(index / columns),
+        x = view.x + cardW * col + cardW / 2 + gap * col,
+        y = view.y + row * step + cardH / 2,
+        unlocked = achievementState.unlocked.includes(achievement.id),
+        bg = this.add.rectangle(x, y, cardW - 8, cardH, unlocked ? 0x263b39 : 0x1b2232, 0.98)
+          .setStrokeStyle(2, unlocked ? achievement.color : 0x3b4250),
+        iconBg = this.add.circle(x - cardW / 2 + 38, y, 25, unlocked ? achievement.color : 0x30394a)
+          .setStrokeStyle(2, unlocked ? 0xfff1c6 : 0x697386),
+        icon = this.add.text(x - cardW / 2 + 38, y, unlocked ? achievement.icon : '🔒', {
+          fontFamily: 'system-ui, Georgia, serif', fontSize: '25px', color: '#ffffff',
+        }).setOrigin(0.5),
+        title = this.add.text(x - cardW / 2 + 76, y - 13, achievement.title, {
+          fontFamily: 'Georgia, serif', fontSize: '18px', color: unlocked ? '#fff0c7' : '#d4d9e2',
+          wordWrap: { width: cardW - 110 },
+        }).setOrigin(0, 0.5),
+        description = this.add.text(x - cardW / 2 + 76, y + 16, achievement.description, {
+          fontFamily: 'Georgia, serif', fontSize: '13px', color: unlocked ? '#b9d7c8' : '#929aaa',
+          wordWrap: { width: cardW - 110 },
+        }).setOrigin(0, 0.5),
+        status = this.add.text(x + cardW / 2 - 28, y, unlocked ? '✓' : '·', {
+          fontSize: '20px', color: unlocked ? '#9be3b0' : '#687184',
+        }).setOrigin(0.5);
+      list.add([bg, iconBg, icon, title, description, status]);
+    });
+    this.scrollC = list;
+    this.maxScroll = Math.max(0, Math.ceil(ACHIEVEMENTS.length / columns) * step - view.h + 12);
+    this.scrollY = Phaser.Math.Clamp(this.scrollY || 0, 0, this.maxScroll);
+    list.y = -this.scrollY;
+    this.thumb = null;
+    if (this.maxScroll > 0) {
+      add(this.add.rectangle(W - 11, view.y + view.h / 2, 6, view.h, 0x2a3144));
+      this.thumb = add(this.add.rectangle(W - 11, view.y, 6, 40, 0x8fd3ff).setOrigin(0.5, 0));
+      this.updateThumb();
+    }
+  }
   show(tab) {
-    if (tab === 'news' && this.tab !== 'news') this.scrollY = 0;
+    if ((tab === 'news' || tab === 'achievements') && this.tab !== tab) this.scrollY = 0;
     this.tab = tab;
     if (tab !== 'inv') this.view = null;
     const changed = this._lastTab !== tab;
@@ -1375,7 +1546,10 @@ class Lobby extends Phaser.Scene {
     else if (tab === 'shop') this.buildShop();
     else if (tab === 'pass') this.buildPass();
     else if (tab === 'news') this.buildNews();
+    else if (tab === 'achievements') this.buildAchievements();
     else this.buildInv();
+    this.updateAchievementButton();
+    if (tab === 'achievements') awardAchievement('hello', this);
     if (changed) {
       this.content.setAlpha(0);
       this.content.y = 22;
@@ -3260,6 +3434,7 @@ class Lobby extends Phaser.Scene {
     } else if (reward.kind === "piece") {
       owned.add(reward.amount);
       saveOwned();
+      syncAchievementMilestones(this);
       this.passMessage = `Новая фигура: ${TYPES[reward.amount]?.name || reward.amount}`;
     } else {
       const prize = rollAstralReward();
@@ -3829,6 +4004,9 @@ class Lobby extends Phaser.Scene {
     saveTokens();
     saveDeck(playerDeck);
     saveRecipes();
+    achievementState = recordCraftedAchievementFigure(achievementState, rec.res);
+    saveAchievements();
+    syncAchievementMilestones(this);
     seasonPass.quests = recordPassEvent(seasonPass.quests, 'crafted', rec.res);
     savePass();
     this.craftMsg =
@@ -3916,6 +4094,7 @@ class Lobby extends Phaser.Scene {
       master = true;
     }
     saveMastery();
+    syncAchievementMilestones(this);
     this.masterMsg = master
       ? 'Мастерство: ' + TYPES[t].name + '!'
       : 'Повтор ' + dup + '/' + masteryCardsNeeded(t) + ': ' + TYPES[t].name;
@@ -3931,6 +4110,7 @@ class Lobby extends Phaser.Scene {
     this.busyBox = true;
     tokens -= BOX_COST;
     saveTokens();
+    recordAchievementBoxOpened(this);
     seasonPass.quests = recordPassEvent(seasonPass.quests, 'crateOpened');
     savePass();
     const rewardCount = rollCrateCardCount();
@@ -3970,6 +4150,7 @@ class Lobby extends Phaser.Scene {
     saveOwned();
     if (leadersChanged) saveLeaderInventory();
     if (masteryChanged) saveMastery();
+    syncAchievementMilestones(this);
     if (tokenBonus) {
       tokens += tokenBonus;
       saveTokens();
@@ -4134,6 +4315,7 @@ class Lobby extends Phaser.Scene {
     tokens = result.balance;
     saveLeaderInventory();
     saveTokens();
+    syncAchievementMilestones(this);
     this.invMessage = `Куплен главарь: ${TYPES[type].name} · −${result.price} жетонов`;
     SFX.play('reveal');
     this.closeModal();
@@ -4451,6 +4633,8 @@ class Main extends SoloEffects {
     this.lastSay = -9999;
     this.engineDuck = null;
     this.drawPrompt = false;
+    this.achievementBrilliantMoves = 0;
+    this.achievementPlayedFigures = new Set();
     this.aiDrawClock = Phaser.Math.Between(18000, 52000);
     this.battle = null;
     if (!this.net) {
@@ -4574,6 +4758,7 @@ class Main extends SoloEffects {
       card = this.lastFrame.hand[slot],
       rev = this.lastFrame.rev;
     const action = { slot, card, c, r: canonicalR, rev, squad: this.strategySquad || 0 };
+    if (!cheatOn && !this.testRange) this.achievementPlayedFigures?.add(card);
     if (this.net) {
       if (this.lastFrame.phase === 'playing' && !this.lastFrame.pause) this.net.play(action);
       return;
@@ -5020,6 +5205,14 @@ class Main extends SoloEffects {
     });
   }
   showRating(rm, x, y) {
+    if (!cheatOn && !this.testRange && rm.side === this.mySide) {
+      if (rm.grade === 'difficult') awardAchievement('firstDifficult', this);
+      if (rm.grade === 'brilliant') {
+        awardAchievement('firstBrilliant', this);
+        this.achievementBrilliantMoves = (this.achievementBrilliantMoves || 0) + 1;
+        if (this.achievementBrilliantMoves >= 3) awardAchievement('brilliant3', this);
+      }
+    }
     const g = GRADES[rm.grade];
     if (!g) return;
     if (rm.grade === 'brilliant') {
@@ -5339,6 +5532,14 @@ class Main extends SoloEffects {
     const draw = result.reason === 'draw';
     const myTeam = this.mySide === 'nw' || this.mySide === 'se' ? 'sun' : this.mySide === 'ne' || this.mySide === 'sw' ? 'moon' : null;
     const won = result.winner === this.mySide || Boolean(result.winnerTeam && myTeam === result.winnerTeam);
+    if (!cheatOn) {
+      recordAchievementModePlayed(this.mode, this);
+      if (won && this.achievementPlayedFigures?.size === 1) awardAchievement('oneFigureWin', this);
+      if (won && result.reason === 'king' && result.killer?.side === this.mySide) {
+        if (result.killer.type === 'king') awardAchievement('kingRevenge', this);
+        if (PAWN_VARIANTS.includes(result.killer.type)) awardAchievement('pawnKing', this);
+      }
+    }
     if (this.net?.info?.clanBattle && result.winner) {
       void recordClanBattle(won).catch((error) => console.warn('Clan battle points could not be saved', error));
     }
@@ -5376,6 +5577,7 @@ class Main extends SoloEffects {
         if (this.challenger) {
           beaten.add(this.challenger.id);
           saveBeaten();
+          syncAchievementMilestones(this);
           seasonPass.quests = recordPassEvent(seasonPass.quests, 'bossDefeated', this.challenger.id);
           savePass();
         }
@@ -5388,6 +5590,7 @@ class Main extends SoloEffects {
       void pushYandexMultiplayerSession(elo, wins);
     }
     const rewards = cz || repeated || draw ? [] : grantEloRewards();
+    if (rewards.length) syncAchievementMilestones(this);
     const aiChange = this.net || this.yandexMatch || this.challenger || cz || draw ? null : updateAIRoster(won);
     const st = result.score,
       killer = result.killer?.name || 'неизвестная сила';
