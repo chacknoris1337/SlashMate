@@ -1,6 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { clearStarterMasteryForCraft } from '../public/crafting.js';
+import { clearStarterMasteryForCraft, findCraftRecipe } from '../public/crafting.js';
+
+test('shared ingredient pairs fall through to the first unowned result', () => {
+  // amazon and chancellor are both craft-only and both use queen + knight;
+  // the lookup must not leave the later recipe shadowed by the earlier one.
+  const recipes = [
+    { res: 'amazon', a: 'queen', b: 'knight' },
+    { res: 'chancellor', a: 'queen', b: 'knight' },
+    { res: 'dknight', a: 'knight', b: 'knight' },
+    { res: 'torpedo', a: 'rook', b: 'fire' },
+  ];
+  const none = new Set();
+  const withAmazon = new Set(['amazon']);
+  const withBoth = new Set(['amazon', 'chancellor']);
+
+  assert.equal(findCraftRecipe(recipes, 'queen', 'knight', none), 0, 'fresh profile gets the earliest result');
+  assert.equal(findCraftRecipe(recipes, 'knight', 'queen', withAmazon), 1, 'owning amazon unlocks the chancellor fallthrough');
+  assert.equal(findCraftRecipe(recipes, 'queen', 'knight', withBoth), 0, 'every result owned keeps the old already-have deny');
+  assert.equal(findCraftRecipe(recipes, 'knight', 'knight', none), 2, 'unique pairs behave like findIndex');
+  assert.equal(findCraftRecipe(recipes, 'rook', 'fire', none), 3, 'order-independent pair match');
+  assert.equal(findCraftRecipe(recipes, 'bishop', 'pawn', none), -1, 'unknown pair stays unmatched');
+  assert.equal(findCraftRecipe(recipes, 'queen', 'knight', undefined), 0, 'missing ownership set falls back safely');
+});
 
 test('crafting a starter figure clears its mastery unlock and duplicate progress', () => {
   const mastery = {

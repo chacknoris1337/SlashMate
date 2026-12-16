@@ -40,7 +40,7 @@ import { BattleView } from './view.js';
 import { SoloEffects, CHALLENGERS } from './solo.js';
 import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
-import { clearStarterMasteryForCraft } from './crafting.js';
+import { clearStarterMasteryForCraft, findCraftRecipe } from './crafting.js';
 import {
   ACHIEVEMENTS,
   ACHIEVEMENT_MODES,
@@ -164,7 +164,7 @@ const RECIPES = [
   { res: 'buffalo', a: 'knight', b: 'camel' },
   { res: 'amazon', a: 'queen', b: 'knight' },
   { res: 'dknight', a: 'knight', b: 'knight' },
-  { res: 'chancellor', a: 'queen', b: 'ferz' },
+  { res: 'chancellor', a: 'queen', b: 'knight' },
   { res: 'archbishop', a: 'bishop', b: 'peasant' },
   { res: 'alfil', a: 'rook', b: 'camel' },
   { res: 'grasshopper', a: 'jumper', b: 'jumppot' },
@@ -178,7 +178,10 @@ const RECIPES = [
 ];
 const craftCost = (res) => Math.round(2 + 1.2 * TYPES[res].cost);
 function findRecipe(a, b) {
-  return RECIPES.findIndex((r) => (r.a === a && r.b === b) || (r.a === b && r.b === a));
+  // Shared pairs (queen+knight is both amazon and chancellor) must fall
+  // through to the first result the player does not own yet, otherwise the
+  // later craft-only recipe would stay unreachable behind the earlier one.
+  return findCraftRecipe(RECIPES, a, b, owned);
 }
 const MODE_KEY = 'cr_mode_v43';
 let selectedMode = (() => {

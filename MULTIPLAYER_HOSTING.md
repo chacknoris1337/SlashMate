@@ -48,6 +48,17 @@ The repository includes a Render Blueprint (`render.yaml`) for a single Node.js 
 
 6. Upload `exports/SlashMate-Yandex-Games.zip` to Yandex Games. The ZIP must be rebuilt whenever the WebSocket host URL changes.
 
+## Deploy with the Dockerfile (Docker runtime)
+
+The repository also ships a `Dockerfile` for Render services created with the **Docker** runtime (or any container host):
+
+1. In Render, create a **Web Service** from this repository and pick runtime **Docker**. The image build runs `npm ci` and `npm run build`, which produces the `dist/` bundle the Node host serves.
+2. Set the health check path to `/health`. The container listens on `$PORT` (Render sets it automatically; the code default is 8787).
+3. For cloud accounts, add the `DATABASE_URL` env var from your Render Postgres instance (the Blueprint calls it `slashmate-db`). Without it the game and `/health` still work, but account APIs answer "unavailable".
+4. If a deploy log says `failed to read dockerfile: open Dockerfile: no such file or directory`, the service is cloning a repository or branch that does not contain this file — check **Settings → Source** and point it at this repository's `main` branch.
+
+A service created from `render.yaml` as a Blueprint uses the Node runtime and ignores the Dockerfile (`npm ci` / `npm start` instead). Both paths are supported.
+
 ## Clans and clan battles
 
 The server also exposes a small clan service at `/api/clans`. Players can create a clan, join by invite code, see the top-ten clan ranking, and queue for a live 1v1 against a member of a different clan. A clan-battle win adds 3 clan points and a loss adds 1. The battle itself uses the same authoritative WebSocket simulation as regular PvP.
