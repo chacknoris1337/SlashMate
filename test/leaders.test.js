@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { Battle } from '../public/battle.js';
 import { ALL, CELL, TOWER, LEADERS, LEADER_RARITY, TYPES, cellX, cellY } from '../public/rules.js';
-import { LEADER_DROP_CHANCE, equippedLeader, normalizeLeaderInventory, rollLeaderReward, leaderCollectionCounts } from '../public/leaders.js';
+import { LEADER_DROP_CHANCE, LEADER_PURCHASE_PRICES, equippedLeader, normalizeLeaderInventory, rollLeaderReward, leaderCollectionCounts, leaderPurchasePrice, purchaseLeader } from '../public/leaders.js';
 
 const deck = ['pawn', 'knight', 'bishop'];
 const make = (leader = 'king') => new Battle({
@@ -28,6 +29,24 @@ test('leader collection starts with the standard king and validates equipped hea
 test('leaders are individual entries in collection counts, separate from ordinary figures', () => {
   const counts = leaderCollectionCounts(new Set(['pawn', 'bishop', 'not-a-figure']), ['king', 'general', 'general']);
   assert.deepEqual(counts, { owned: 4, total: ALL.length + LEADERS.length });
+});
+
+test('alternative leaders can be bought with tokens at 60–95 token prices', () => {
+  assert.deepEqual(LEADER_PURCHASE_PRICES, { general: 60, emperor: 78, dragonking: 95 });
+  assert.equal(leaderPurchasePrice('king'), null, 'the default king is not sold');
+  const bought = purchaseLeader('general', ['king'], 100);
+  assert.deepEqual(bought, { ok: true, owned: ['king', 'general'], balance: 40, price: 60 });
+  assert.equal(purchaseLeader('emperor', ['king'], 77).reason, 'funds');
+  assert.equal(purchaseLeader('general', ['king', 'general'], 100).reason, 'owned');
+  assert.equal(purchaseLeader('unknown', ['king'], 100).reason, 'unavailable');
+});
+
+test('the collection renders every leader as a clickable card and shows locked-leader prices', async () => {
+  const source = await readFile(new URL('../public/game.js', import.meta.url), 'utf8');
+  assert.match(source, /header\(`Главари: \$\{openBosses\.length\} из \$\{LEADERS\.length\}`\)/);
+  assert.match(source, /placeLeaders\(LEADERS\)/);
+  assert.match(source, /this\.openPieceInfo\(type\)/);
+  assert.match(source, /leaderPurchasePrice\(type\)/);
 });
 
 test('unowned heads can drop from a chest at the configured GM rarity chance', () => {

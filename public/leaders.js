@@ -1,6 +1,20 @@
 import { ALL, LEADERS } from './rules.js';
 
 export const LEADER_DROP_CHANCE = 0.03;
+export const LEADER_PURCHASE_PRICES = Object.freeze({ general: 60, emperor: 78, dragonking: 95 });
+
+export function leaderPurchasePrice(type) {
+  return LEADER_PURCHASE_PRICES[type] ?? null;
+}
+
+export function purchaseLeader(type, ownedLeaders, balance) {
+  const owned = normalizeLeaderInventory(ownedLeaders),
+    price = leaderPurchasePrice(type);
+  if (price === null) return { ok: false, reason: 'unavailable', owned, balance };
+  if (owned.includes(type)) return { ok: false, reason: 'owned', owned, balance, price };
+  if (!Number.isFinite(balance) || balance < price) return { ok: false, reason: 'funds', owned, balance, price };
+  return { ok: true, owned: normalizeLeaderInventory([...owned, type]), balance: balance - price, price };
+}
 
 export function normalizeLeaderInventory(value) {
   const owned = new Set(Array.isArray(value) ? value.filter((type) => LEADERS.includes(type)) : []);

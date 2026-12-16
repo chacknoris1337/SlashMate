@@ -41,7 +41,7 @@ import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
 import { DECK_PRESET_COUNT, normalizeDeckPresets } from './deck-presets.js';
 import { canStartTestMatch, toggleTestDeckPiece, toggleTestMastery } from './test-range.js';
-import { LEADER_DROP_CHANCE, normalizeLeaderInventory, equippedLeader, rollLeaderReward, leaderCollectionCounts } from './leaders.js';
+import { LEADER_DROP_CHANCE, normalizeLeaderInventory, equippedLeader, rollLeaderReward, leaderCollectionCounts, leaderPurchasePrice, purchaseLeader } from './leaders.js';
 import { Online, denied } from './online.js';
 import { GamePushOnline } from './gamepush-online.js';
 import { searchPanel, matchPanel, multiplayerModePanel } from './online-ui.js';
@@ -1427,7 +1427,17 @@ class Lobby extends Phaser.Scene {
     container.add([bg, icon, title]);
     if (o.collection) {
       container.add(this.add.rectangle(x, y - h / 2 + 3, w - 6, 6, RARITY_COLORS[rarity]).setAlpha(locked ? 0.5 : 1));
-      if (locked) this.lock(x, y - h * 0.08, w / 170);
+      if (locked) {
+        this.lock(x, y - h * 0.08, w / 170);
+        const price = leaderPurchasePrice(type);
+        if (price !== null) {
+          container.add(this.add.circle(x - w / 2 + 19, y - h / 2 + 24, 15, 0x9b3fd0).setStrokeStyle(2, 0xffffff));
+          container.add(this.add.text(x - w / 2 + 19, y - h / 2 + 24, String(price), {
+            fontFamily: 'Georgia, serif', fontSize: '12px', color: '#ffffff',
+            stroke: '#3a1250', strokeThickness: 2,
+          }).setOrigin(0.5));
+        }
+      }
     }
     if (o.plain) bg.disableInteractive();
     return bg;
@@ -2314,10 +2324,12 @@ class Lobby extends Phaser.Scene {
   }
   openPieceInfo(type) {
     if (this.modal) return;
-    const c = cfgFor(type, 'white'),
-      have = isUnlocked(type),
-      inDeck = playerDeck.includes(type),
-      rar = c.rarity || 0,
+    const leader = isLeader(type),
+      c = cfgFor(type, 'white'),
+      have = leader ? ownedLeaders.includes(type) : isUnlocked(type),
+      inDeck = !leader && playerDeck.includes(type),
+      rar = leader ? LEADER_RARITY[type] ?? 0 : c.rarity || 0,
+      leaderPrice = leader ? leaderPurchasePrice(type) : null,
       rc = masterOwned(type) ? 0xb44cff : RARITY_COLORS[rar];
     const L = [];
     this.modal = L;
@@ -2340,7 +2352,7 @@ class Lobby extends Phaser.Scene {
     reg(this.add.circle(lx - 118, cy0 - 186, 22, 0x9b3fd0).setStrokeStyle(3, 0xffffff), 103);
     reg(
       this.add
-        .text(lx - 118, cy0 - 186, String(c.cost), {
+        .text(lx - 118, cy0 - 186, leader ? (leaderPrice === null ? '★' : String(leaderPrice)) : String(c.cost), {
           fontFamily: 'Georgia, serif',
           fontSize: '24px',
           color: '#ffffff',
@@ -2350,6 +2362,10 @@ class Lobby extends Phaser.Scene {
         .setOrigin(0.5),
       104,
     );
+    if (leader)
+      reg(this.add.text(lx - 118, cy0 - 154, leaderPrice === null ? 'БЕСПЛАТНО' : 'ЖЕТОНОВ', {
+        fontFamily: 'Georgia, serif', fontSize: '10px', color: '#e8d7ff',
+      }).setOrigin(0.5), 104);
     reg(
       this.add
         .text(lx, cy0 + 142, c.name, {
@@ -2395,8 +2411,10 @@ class Lobby extends Phaser.Scene {
           .setOrigin(0.5),
         103,
       );
-    const u = c.squad ? TYPES[c.unit] : c;
-    const rows = [['Цена', String(c.cost), c.cost / 10, 0x9b3fd0]];
+    const u = c.squad ? TYPES[c.unit] : c,
+      rows = leader
+        ? [['Покупка', leaderPrice === null ? 'Стандартный' : `${leaderPrice} жет.`, leaderPrice === null ? 0.5 : Math.min(1, leaderPrice / 100), 0x9b3fd0]]
+        : [['Цена', String(c.cost), c.cost / 10, 0x9b3fd0]];
     if (c.spell) {
       rows.push(['Длительность', c.dur / 1000 + ' с', c.dur / 8000, 0x5aa9ff]);
       rows.push(['Область', '3×3 клетки', 0.5, 0x5aa9ff]);
@@ -2408,6 +2426,18 @@ class Lobby extends Phaser.Scene {
       if (u.range) rows.push(['Дальность', String(u.range), Math.min(1, u.range / 300), 0x8fd3ff]);
       if (u.cd)
         rows.push(['Перезарядка', (u.cd / 1000).toFixed(1) + ' с', Math.min(1, 0.9 / (u.cd / 1000)), 0xb36cff]);
+    }
+    if (type === 'general') {
+      rows.push(['Круговой удар', String(c.circleDmg), Math.min(1, c.circleDmg / 80), 0xe46a6a]);
+      rows.push(['Урон цепа', String(c.chainDmg), Math.min(1, c.chainDmg / 80), 0xffd166]);
+      rows.push(['Дальность цепа', c.chainRange + ' клеток', Math.min(1, c.chainRange / 7), 0x8fd3ff]);
+    } else if (type === 'emperor') {
+      rows.push(['Телохранитель', '980 HP · 38 урона', 1, 0x59d98a]);
+      rows.push(['Рывок стража', TYPES.imperialGuard.dashRange + ' клеток', Math.min(1, TYPES.imperialGuard.dashRange / 7), 0xffd166]);
+    } else if (type === 'dragonking') {
+      rows.push(['Огнемёт', String(c.flameDmg), Math.min(1, c.flameDmg / 80), 0xe46a6a]);
+      rows.push(['Ожог', c.flameBurn + ' / 0,5 с', Math.min(1, c.flameBurn / 20), 0xff8a32]);
+      rows.push(['Дальность огня', c.flameRange + ' px', Math.min(1, c.flameRange / 400), 0x8fd3ff]);
     }
     rows.forEach((r, i) => {
       const y = cy0 - 300 + i * 32;
@@ -2508,79 +2538,81 @@ class Lobby extends Phaser.Scene {
           .setOrigin(0, 0),
         103,
       );
-    let label,
-      can = false,
-      fill = 0x2a2f3d,
-      stroke = 0x4a5265;
-    if (!have) label = 'Закрыта';
-    else if (inDeck) {
-      can = true;
-      label = 'Убрать из колоды';
-      if (can) {
+    const hasM = !leader && masterOwned(type),
+      buttonY = cy0 + 312;
+    if (leader) {
+      const selected = equippedLeaderId === type,
+        canBuy = !have && leaderPrice !== null && tokens >= leaderPrice,
+        canEquip = have && !selected,
+        mainLabel = have ? (selected ? 'Выбран' : 'Выбрать') : canBuy ? `Купить · ${leaderPrice}` : leaderPrice === null ? 'Стандартный' : `Нужно ${leaderPrice} жет.`,
+        mainButton = makeButton(this, rx + 65, buttonY, 150, 56, mainLabel, () => {
+          if (!have) {
+            if (canBuy) this.buyLeader(type);
+            return;
+          }
+          if (canEquip) this.equipLeader(type);
+        }, {
+          fill: canBuy || canEquip ? 0x2f6b45 : 0x2a2f3d,
+          stroke: canBuy || canEquip ? 0x7be39a : selected ? 0xffd166 : 0x4a5265,
+          hover: canBuy || canEquip ? 0x3c8458 : 0x2a2f3d,
+          size: '15px',
+          color: canBuy || canEquip || selected ? '#ffffff' : '#8b93a5',
+        });
+      reg(mainButton.box, 103);
+      reg(mainButton.txt, 104);
+    } else {
+      let label,
+        can = false,
+        fill = 0x2a2f3d,
+        stroke = 0x4a5265;
+      if (!have) label = 'Закрыта';
+      else if (inDeck) {
+        can = true;
+        label = 'Убрать из колоды';
         fill = 0x7a2f3a;
         stroke = 0xff8a8a;
+      } else {
+        can = playerDeck.length < DECK_MAX;
+        label = can ? 'Экипировать' : 'Колода полна';
+        if (can) {
+          fill = 0x2f6b45;
+          stroke = 0x7be39a;
+        }
       }
-    } else {
-      can = playerDeck.length < DECK_MAX;
-      label = can ? 'Экипировать' : 'Колода полна';
-      if (can) {
-        fill = 0x2f6b45;
-        stroke = 0x7be39a;
-      }
-    }
-    const hasM = masterOwned(type),
-      buttonY = cy0 + 312,
-      eb = makeButton(
-        this,
-        rx + 65,
-        buttonY,
-        150,
-        56,
-        label,
-        () => {
-          if (!can) return;
-          if (inDeck) playerDeck = playerDeck.filter((x) => x !== type);
-          else playerDeck = ALL.filter((x) => playerDeck.includes(x) || x === type);
-          saveDeck(playerDeck);
-          this.closeModal();
-          this.show('inv');
-          this.openPieceInfo(type);
-        },
-        {
-          fill,
-          stroke,
-          hover: can ? (inDeck ? 0x964050 : 0x3c8458) : fill,
-          size: '15px',
-          color: can ? '#ffffff' : '#8b93a5',
-        },
-      );
-    reg(eb.box, 103);
-    reg(eb.txt, 104);
-    const sellable = canSellPiece(type, owned, playerDeck, 0, START),
-      sellValue = pieceSellValue(c.rarity),
-      sellLabel = !have ? 'Недоступна' : START.includes(type) ? 'Стартовая' : sellable ? `Продать · ${sellValue} жет.` : 'Нужна карта',
-      sb = makeButton(
-        this,
-        rx + 235,
-        buttonY,
-        150,
-        56,
-        sellLabel,
-        () => {
+      const eb = makeButton(this, rx + 65, buttonY, 150, 56, label, () => {
+        if (!can) return;
+        if (inDeck) playerDeck = playerDeck.filter((x) => x !== type);
+        else playerDeck = ALL.filter((x) => playerDeck.includes(x) || x === type);
+        saveDeck(playerDeck);
+        this.closeModal();
+        this.show('inv');
+        this.openPieceInfo(type);
+      }, {
+        fill,
+        stroke,
+        hover: can ? (inDeck ? 0x964050 : 0x3c8458) : fill,
+        size: '15px',
+        color: can ? '#ffffff' : '#8b93a5',
+      });
+      reg(eb.box, 103);
+      reg(eb.txt, 104);
+      const sellable = canSellPiece(type, owned, playerDeck, 0, START),
+        sellValue = pieceSellValue(c.rarity),
+        sellLabel = !have ? 'Недоступна' : START.includes(type) ? 'Стартовая' : sellable ? `Продать · ${sellValue} жет.` : 'Нужна карта',
+        sb = makeButton(this, rx + 235, buttonY, 150, 56, sellLabel, () => {
           if (!sellable) return;
           this.closeModal();
           this.sellPiece(type);
-        },
-        {
+        }, {
           fill: sellable ? 0x7a2f3a : 0x2a2f3d,
           stroke: sellable ? 0xff8a8a : 0x4a5265,
           hover: sellable ? 0x964050 : 0x2a2f3d,
           size: '15px',
           color: sellable ? '#ffffff' : '#8b93a5',
-        },
-      );
-    reg(sb.box, 103);
-    reg(sb.txt, 104);
+        });
+      reg(sb.box, 103);
+      reg(sb.txt, 104);
+    }
     if (hasM) {
       const on = isMaster(type);
       const vb = makeButton(
@@ -2610,7 +2642,7 @@ class Lobby extends Phaser.Scene {
     }
     const cb = makeButton(
       this,
-      rx + (hasM ? 565 : 405),
+      rx + (leader ? 235 : hasM ? 565 : 405),
       buttonY,
       150,
       56,
@@ -4087,6 +4119,34 @@ class Lobby extends Phaser.Scene {
     SFX.play('reveal');
     this.show('inv');
   }
+  buyLeader(type) {
+    const result = purchaseLeader(type, ownedLeaders, tokens);
+    if (!result.ok) {
+      this.invMessage = result.reason === 'funds'
+        ? `Для покупки ${TYPES[type].name} нужно ${result.price} жетонов`
+        : result.reason === 'owned' ? `${TYPES[type].name} уже открыт` : 'Этот главарь недоступен для покупки';
+      SFX.play('deny');
+      this.closeModal();
+      this.show('inv');
+      return;
+    }
+    ownedLeaders = result.owned;
+    tokens = result.balance;
+    saveLeaderInventory();
+    saveTokens();
+    this.invMessage = `Куплен главарь: ${TYPES[type].name} · −${result.price} жетонов`;
+    SFX.play('reveal');
+    this.closeModal();
+    this.show('inv');
+  }
+  equipLeader(type) {
+    if (!ownedLeaders.includes(type)) return;
+    equippedLeaderId = type;
+    saveEquippedLeader();
+    SFX.play('select');
+    this.closeModal();
+    this.show('inv');
+  }
   openLeaderSelection() {
     if (this.modal) return;
     const L = [];
@@ -4209,11 +4269,11 @@ class Lobby extends Phaser.Scene {
         const { x, y: yy } = gridPosition(i),
           locked = !ownedLeaders.includes(type),
           tile = this.leaderCard(x, yy, 140, 124, type, { collection: true, locked });
-        if (!locked) tile.setInteractive({ useHandCursor: true }).on('pointerup', (pointer) => {
+        tile.setInteractive({ useHandCursor: true }).on('pointerup', (pointer) => {
           if (this.moved || !this.view) return;
           if (pointer.worldY < this.view.y || pointer.worldY > this.view.y + this.view.h) return;
           SFX.play('select');
-          this.openLeaderSelection();
+          this.openPieceInfo(type);
         });
       });
       y += Math.ceil(list.length / 8) * 136;
