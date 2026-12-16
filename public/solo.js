@@ -422,8 +422,8 @@ export const CHALLENGERS = [
     name: 'Движок 32 уровня',
     tag: 'Движок chess.com',
     elo: 1600,
-    desc: 'Раз в 9 секунд призывает любую фигуру, даже утку. Играет быстрее всех.',
-    deck: ['queen', 'rook', 'bishop', 'wizard', 'sergeant', 'knight'],
+    desc: 'Играет быстрее всех, может призвать любую фигуру и замораживает главаря, если тот выходит на поле.',
+    deck: ['queen', 'rook', 'bishop', 'wizard', 'knight', 'freeze'],
     energy: 1.2,
     think: 0.75,
     refund: 0.12,
@@ -507,9 +507,13 @@ export class SoloEffects extends Effects {
       if (TYPES[t].cost <= aiMana && !(t === 'wall' && wallsAlive >= 2)) affordable.push(i);
     });
     if (!affordable.length) return;
+    const counterLeader = this.challenger?.id === 'engine32'
+      ? this.battle.units.find((unit) => unit.side === 'white' && isLeader(unit.type) && !unit.dead && unit.landed)
+      : null;
+    const counterFreeze = counterLeader ? aiHand.findIndex((type, index) => type === 'freeze' && affordable.includes(index)) : -1;
     const hasPricier = aiHand.some((t) => TYPES[t].cost > aiMana && TYPES[t].cost <= aiMana + 3);
-    if (hasPricier && Math.random() < 0.45) return;
-    const idx = Phaser.Utils.Array.GetRandom(affordable),
+    if (hasPricier && counterFreeze < 0 && Math.random() < 0.45) return;
+    const idx = counterFreeze >= 0 ? counterFreeze : Phaser.Utils.Array.GetRandom(affordable),
       type = aiHand[idx];
     let c, r;
     if (TYPES[type].spell) {
@@ -528,7 +532,9 @@ export class SoloEffects extends Effects {
         this.aiThink = 600;
         return;
       }
-      const u = Phaser.Utils.Array.GetRandom(pool);
+      const u = type === 'freeze' && counterLeader
+        ? counterLeader
+        : Phaser.Utils.Array.GetRandom(pool);
       c = Phaser.Math.Clamp(Math.floor((u.x - BX) / CELL), 0, COLS - 1);
       r = Phaser.Math.Clamp(Math.floor((u.y - BY) / CELL), 0, ROWS - 1);
     } else if (TYPES[type].squad) {
@@ -883,7 +889,7 @@ export class SoloEffects extends Effects {
       this.say('ability', true);
     } else if (ch.ability === 'paw') {
       if (!foes.length) return;
-      const u = Phaser.Utils.Array.GetRandom(foes);
+      const u = foes.find((unit) => isLeader(unit.type)) || Phaser.Utils.Array.GetRandom(foes);
       this.pawStrike(u.x, u.y);
       this.say('ability', true);
     } else if (ch.ability === 'laser') {
@@ -907,12 +913,21 @@ export class SoloEffects extends Effects {
       this.summonAny();
     } else if (ch.ability === 'scan') {
       if (!foes.length) return;
-      const u = Phaser.Utils.Array.GetRandom(foes);
+      const u = foes.find((unit) => isLeader(unit.type)) || Phaser.Utils.Array.GetRandom(foes);
       this.battle.zoneBurst(u.x, u.y, 'freeze', 'black');
       this.say('ability', true);
     }
   }
   summonAny() {
+    const counterLeader = this.challenger?.id === 'engine32'
+      ? this.battle.units.find((unit) => unit.side === 'white' && isLeader(unit.type) && !unit.dead && unit.landed)
+      : null;
+    if (counterLeader && counterLeader.frozenT <= 100) {
+      this.battle.zoneBurst(counterLeader.x, counterLeader.y, 'freeze', 'black');
+      this.note('ПРОТОКОЛ: КОРОЛЬ ЗАМОРОЖЕН', W / 2, 130);
+      this.say('ability', true);
+      return;
+    }
     const type = pickOf(ALL.concat(['duck'])),
       label = type === 'duck' ? 'Утка' : TYPES[type].name;
     const foes = this.battle.units.filter(
