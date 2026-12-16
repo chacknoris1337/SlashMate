@@ -41,7 +41,7 @@ import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
 import { DECK_PRESET_COUNT, normalizeDeckPresets } from './deck-presets.js';
 import { canStartTestMatch, toggleTestDeckPiece, toggleTestMastery } from './test-range.js';
-import { LEADER_DROP_CHANCE, normalizeLeaderInventory, equippedLeader, rollLeaderReward } from './leaders.js';
+import { LEADER_DROP_CHANCE, normalizeLeaderInventory, equippedLeader, rollLeaderReward, leaderCollectionCounts } from './leaders.js';
 import { Online, denied } from './online.js';
 import { GamePushOnline } from './gamepush-online.js';
 import { searchPanel, matchPanel, multiplayerModePanel } from './online-ui.js';
@@ -1413,15 +1413,22 @@ class Lobby extends Phaser.Scene {
   leaderCard(x, y, w, h, type, o = {}) {
     const container = this.content,
       selected = type === equippedLeaderId,
+      ownedLeader = ownedLeaders.includes(type),
+      locked = o.locked ?? !ownedLeader,
       rarity = LEADER_RARITY[type] ?? 0,
-      bg = this.add.rectangle(x, y, w, h, 0x2b3040)
+      bg = this.add.rectangle(x, y, w, h, locked ? 0x1b2030 : 0x2b3040)
         .setStrokeStyle(selected ? 5 : 3, selected ? 0xffd166 : rarity === 5 ? 0xffd166 : 0x59637a),
-      icon = this.add.image(x, y - h * 0.09, 'white_' + type),
-      title = this.add.text(x, y + h * 0.35, TYPES[type].name, {
-        fontFamily: 'Georgia, serif', fontSize: Math.max(12, Math.min(21, Math.floor(w * 0.11))) + 'px', color: '#f4f7fb',
+      icon = this.add.image(x, y - h * (o.collection ? 0.12 : 0.09), 'white_' + type).setAlpha(locked ? 0.2 : 1),
+      title = this.add.text(x, y + h * (o.collection ? 0.34 : 0.35), TYPES[type].name, {
+        fontFamily: 'Georgia, serif', fontSize: Math.max(11, Math.min(21, Math.floor(w * 0.11))) + 'px',
+        color: locked ? '#6b7385' : '#f4f7fb',
       }).setOrigin(0.5);
-    fitIcon(icon, Math.min(w * 0.5, h * 0.55));
+    fitIcon(icon, Math.min(w * 0.5, h * (o.collection ? 0.48 : 0.55)));
     container.add([bg, icon, title]);
+    if (o.collection) {
+      container.add(this.add.rectangle(x, y - h / 2 + 3, w - 6, 6, RARITY_COLORS[rarity]).setAlpha(locked ? 0.5 : 1));
+      if (locked) this.lock(x, y - h * 0.08, w / 170);
+    }
     if (o.plain) bg.disableInteractive();
     return bg;
   }
@@ -4137,12 +4144,7 @@ class Lobby extends Phaser.Scene {
       }),
     );
     this.buildDeckSelector(116, c);
-    add(this.add.text(W / 2 - 176, 165, 'Главарь', { fontFamily: 'Georgia, serif', fontSize: '18px', color: '#d8bdff' }).setOrigin(1, 0.5));
-    const activeLeaderCard = this.leaderCard(W / 2, 165, 248, 68, equippedLeaderId);
-    activeLeaderCard.setInteractive({ useHandCursor: true }).on('pointerdown', () => this.openLeaderSelection());
-    add(this.add.text(W / 2 + 142, 165, LEADER_RARITY[equippedLeaderId] === 5 ? 'Гроссмейстерская редкость' : 'Стандартный', {
-      fontSize: '15px', color: LEADER_RARITY[equippedLeaderId] === 5 ? '#ffd166' : '#9aa4b5',
-    }).setOrigin(0, 0.5));
+    add(this.add.text(1160, 165, 'Главарь', { fontFamily: 'Georgia, serif', fontSize: '18px', color: '#d8bdff' }).setOrigin(0.5));
     for (let i = 0; i < DECK_MAX; i++) {
       const x = W / 2 + (i - (DECK_MAX - 1) / 2) * 150,
         y = 258;
@@ -4152,11 +4154,17 @@ class Lobby extends Phaser.Scene {
         add(this.add.text(x, y, '+', { fontSize: '48px', color: '#3b4666' }).setOrigin(0.5));
       }
     }
+    const activeLeaderCard = this.leaderCard(1160, 258, 126, 140, equippedLeaderId);
+    activeLeaderCard.setInteractive({ useHandCursor: true }).on('pointerdown', () => this.openLeaderSelection());
+    add(this.add.text(1160, 340, LEADER_RARITY[equippedLeaderId] === 5 ? 'Гроссмейстерская' : 'Стандартный', {
+      fontSize: '12px', color: LEADER_RARITY[equippedLeaderId] === 5 ? '#ffd166' : '#9aa4b5',
+    }).setOrigin(0.5));
+    const collection = leaderCollectionCounts(owned, ownedLeaders);
     add(
       this.add.text(
         36,
         336,
-        'Коллекция: ' + owned.size + ' из ' + ALL.length + '  ·  Главари: ' + ownedLeaders.length + '  (потяните вниз-вверх, чтобы листать)',
+        `Коллекция: ${collection.owned} из ${collection.total} фигур  ·  (потяните вниз-вверх, чтобы листать)`,
         { fontFamily: 'Georgia, serif', fontSize: '22px', color: '#ffd166' },
       ),
     );
@@ -4176,7 +4184,9 @@ class Lobby extends Phaser.Scene {
     const idx = (t) => ALL.indexOf(t);
     const sorter = (a, b) => TYPES[a].rarity - TYPES[b].rarity || idx(a) - idx(b);
     const openL = ALL.filter((t) => isUnlocked(t)).sort(sorter),
-      lockL = ALL.filter((t) => !isUnlocked(t)).sort(sorter);
+      lockL = ALL.filter((t) => !isUnlocked(t)).sort(sorter),
+      openBosses = LEADERS.filter((t) => ownedLeaders.includes(t)),
+      lockedBosses = LEADERS.filter((t) => !ownedLeaders.includes(t));
     const prev = this.content;
     this.content = sc;
     let y = VY + 4;
@@ -4184,21 +4194,37 @@ class Lobby extends Phaser.Scene {
       sc.add(this.add.text(36, y + 4, txt, { fontFamily: 'Georgia, serif', fontSize: '20px', color: '#b8c0cc' }));
       y += 32;
     };
+    const gridPosition = (i) => ({
+      x: W / 2 + (i % 8 - 3.5) * 152,
+      y: y + Math.floor(i / 8) * 136 + 64,
+    });
     const place = (list) => {
       list.forEach((t, i) => {
-        const col = i % 8,
-          row = Math.floor(i / 8);
-        const x = W / 2 + (col - 3.5) * 152,
-          yy = y + row * 136 + 64;
+        const { x, y: yy } = gridPosition(i);
         this.card(x, yy, 140, 124, t, { focus: this.focus === t, list: true });
       });
       y += Math.ceil(list.length / 8) * 136;
     };
-    header('Открытые: ' + openL.length);
+    const placeLeaders = (list, locked) => {
+      list.forEach((type, i) => {
+        const { x, y: yy } = gridPosition(i),
+          tile = this.leaderCard(x, yy, 140, 124, type, { collection: true, locked });
+        if (!locked) tile.setInteractive({ useHandCursor: true }).on('pointerup', (pointer) => {
+          if (this.moved || !this.view) return;
+          if (pointer.worldY < this.view.y || pointer.worldY > this.view.y + this.view.h) return;
+          SFX.play('select');
+          this.openLeaderSelection();
+        });
+      });
+      y += Math.ceil(list.length / 8) * 136;
+    };
+    header('Открытые: ' + (openL.length + openBosses.length));
     place(openL);
-    if (lockL.length) {
-      header('Закрытые: ' + lockL.length);
+    placeLeaders(openBosses, false);
+    if (lockL.length || lockedBosses.length) {
+      header('Закрытые: ' + (lockL.length + lockedBosses.length));
       place(lockL);
+      placeLeaders(lockedBosses, true);
     }
     this.content = prev;
     this.maxScroll = Math.max(0, y - VY + 4 - VH);

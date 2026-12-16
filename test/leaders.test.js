@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Battle } from '../public/battle.js';
-import { CELL, TOWER, LEADERS, LEADER_RARITY, TYPES, cellX, cellY } from '../public/rules.js';
-import { LEADER_DROP_CHANCE, equippedLeader, normalizeLeaderInventory, rollLeaderReward } from '../public/leaders.js';
+import { ALL, CELL, TOWER, LEADERS, LEADER_RARITY, TYPES, cellX, cellY } from '../public/rules.js';
+import { LEADER_DROP_CHANCE, equippedLeader, normalizeLeaderInventory, rollLeaderReward, leaderCollectionCounts } from '../public/leaders.js';
 
 const deck = ['pawn', 'knight', 'bishop'];
 const make = (leader = 'king') => new Battle({
@@ -23,6 +23,11 @@ test('leader collection starts with the standard king and validates equipped hea
   assert.deepEqual(LEADERS, ['king', 'general', 'emperor', 'dragonking']);
   for (const leader of LEADERS.slice(1)) assert.equal(LEADER_RARITY[leader], 5);
   assert.equal(TYPES.imperialGuard.rarity, 5);
+});
+
+test('leaders are individual entries in collection counts, separate from ordinary figures', () => {
+  const counts = leaderCollectionCounts(new Set(['pawn', 'bishop', 'not-a-figure']), ['king', 'general', 'general']);
+  assert.deepEqual(counts, { owned: 4, total: ALL.length + LEADERS.length });
 });
 
 test('unowned heads can drop from a chest at the configured GM rarity chance', () => {
