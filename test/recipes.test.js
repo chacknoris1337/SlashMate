@@ -8,7 +8,7 @@ const gameSource = await readFile(new URL('../public/game.js', import.meta.url),
 test('requested crafting recipes use the specified ingredients', () => {
   const recipes = gameSource.slice(gameSource.indexOf('const RECIPES = ['), gameSource.indexOf('];', gameSource.indexOf('const RECIPES = [')));
   const expected = {
-    chancellor: ['queen', 'ferz'],
+    chancellor: ['queen', 'knight'],
     grasshopper: ['jumper', 'jumppot'],
     dabbaba: ['archer', 'stonegen'],
     torpedo: ['rook', 'fire'],
@@ -24,4 +24,9 @@ test('requested crafting recipes use the specified ingredients', () => {
 test('Chancellor and Dragonbishop can only be obtained through crafting', () => {
   assert.equal(TYPES.chancellor.craftOnly, true);
   assert.equal(TYPES.dragonbishop.craftOnly, true);
+});
+
+test('the crafting lookup delegates to the shared-pair fallthrough', () => {
+  assert.match(gameSource, /return findCraftRecipe\(RECIPES, a, b, owned\)/);
+  assert.doesNotMatch(gameSource, /RECIPES\.findIndex\(\(r\) => \(r\.a === a && r\.b === b\)/);
 });
