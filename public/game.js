@@ -4185,8 +4185,7 @@ class Lobby extends Phaser.Scene {
     const sorter = (a, b) => TYPES[a].rarity - TYPES[b].rarity || idx(a) - idx(b);
     const openL = ALL.filter((t) => isUnlocked(t)).sort(sorter),
       lockL = ALL.filter((t) => !isUnlocked(t)).sort(sorter),
-      openBosses = LEADERS.filter((t) => ownedLeaders.includes(t)),
-      lockedBosses = LEADERS.filter((t) => !ownedLeaders.includes(t));
+      openBosses = LEADERS.filter((t) => ownedLeaders.includes(t));
     const prev = this.content;
     this.content = sc;
     let y = VY + 4;
@@ -4205,9 +4204,10 @@ class Lobby extends Phaser.Scene {
       });
       y += Math.ceil(list.length / 8) * 136;
     };
-    const placeLeaders = (list, locked) => {
+    const placeLeaders = (list) => {
       list.forEach((type, i) => {
         const { x, y: yy } = gridPosition(i),
+          locked = !ownedLeaders.includes(type),
           tile = this.leaderCard(x, yy, 140, 124, type, { collection: true, locked });
         if (!locked) tile.setInteractive({ useHandCursor: true }).on('pointerup', (pointer) => {
           if (this.moved || !this.view) return;
@@ -4218,13 +4218,13 @@ class Lobby extends Phaser.Scene {
       });
       y += Math.ceil(list.length / 8) * 136;
     };
-    header('Открытые: ' + (openL.length + openBosses.length));
+    header(`Главари: ${openBosses.length} из ${LEADERS.length}`);
+    placeLeaders(LEADERS);
+    header(`Фигуры: ${openL.length} из ${ALL.length}`);
     place(openL);
-    placeLeaders(openBosses, false);
-    if (lockL.length || lockedBosses.length) {
-      header('Закрытые: ' + (lockL.length + lockedBosses.length));
+    if (lockL.length) {
+      header('Закрытые фигуры: ' + lockL.length);
       place(lockL);
-      placeLeaders(lockedBosses, true);
     }
     this.content = prev;
     this.maxScroll = Math.max(0, y - VY + 4 - VH);
