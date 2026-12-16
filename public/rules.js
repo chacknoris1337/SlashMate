@@ -652,7 +652,8 @@ const TYPES = {
   },
 };
 const LEADERS = ['king', 'general', 'emperor', 'dragonking'];
-const LEADER_RARITY = { king: 0, general: 5, emperor: 5, dragonking: 5 };
+const LEADER_RARITY = { king: 1, general: 3, emperor: 5, dragonking: 4 };
+const RARITY_WEIGHTS = Object.freeze([4, 9, 8, 7, 6, 5]);
 const isLeader = (type) => LEADERS.includes(type);
 const MASTER = {
   peasant: {
@@ -1023,6 +1024,7 @@ export {
   MASTER,
   LEADERS,
   LEADER_RARITY,
+  RARITY_WEIGHTS,
   isLeader,
   MODES,
   GRADES,

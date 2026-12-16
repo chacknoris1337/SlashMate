@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { Battle } from '../public/battle.js';
-import { ALL, CELL, TOWER, LEADERS, LEADER_RARITY, TYPES, cellX, cellY } from '../public/rules.js';
-import { LEADER_DROP_CHANCE, LEADER_PURCHASE_PRICES, equippedLeader, normalizeLeaderInventory, rollLeaderReward, leaderCollectionCounts, leaderPurchasePrice, purchaseLeader } from '../public/leaders.js';
+import { ALL, CELL, TOWER, LEADERS, LEADER_RARITY, RARITY_WEIGHTS, TYPES, cellX, cellY } from '../public/rules.js';
+import { LEADER_DROP_FACTOR, LEADER_PURCHASE_PRICES, equippedLeader, normalizeLeaderInventory, rollLeaderReward, leaderDropWeight, leaderDropProbability, leaderCollectionCounts, leaderPurchasePrice, purchaseLeader } from '../public/leaders.js';
 
 const deck = ['pawn', 'knight', 'bishop'];
 const make = (leader = 'king') => new Battle({
@@ -22,7 +22,8 @@ test('leader collection starts with the standard king and validates equipped hea
   assert.equal(equippedLeader('general', ['king']), 'king');
   assert.equal(equippedLeader('general', ['king', 'general']), 'general');
   assert.deepEqual(LEADERS, ['king', 'general', 'emperor', 'dragonking']);
-  for (const leader of LEADERS.slice(1)) assert.equal(LEADER_RARITY[leader], 5);
+  assert.deepEqual(LEADER_RARITY, { king: 1, general: 3, emperor: 5, dragonking: 4 });
+  assert.deepEqual(LEADERS.map((leader) => TYPES[leader].rarity), [1, 3, 5, 4]);
   assert.equal(TYPES.imperialGuard.rarity, 5);
 });
 
@@ -49,12 +50,16 @@ test('the collection renders every leader as a clickable card and shows locked-l
   assert.match(source, /leaderPurchasePrice\(type\)/);
 });
 
-test('unowned heads can drop from a chest at the configured GM rarity chance', () => {
-  const pool = ['king'];
-  assert.equal(LEADER_DROP_CHANCE, 0.03);
-  assert.equal(rollLeaderReward(pool, () => 0.99), null);
-  const reward = rollLeaderReward(pool, () => 0);
-  assert.ok(LEADERS.slice(1).includes(reward));
+test('leaders drop at half the ordinary weight of their rarity and cannot drop twice', () => {
+  assert.equal(LEADER_DROP_FACTOR, 0.5);
+  for (const type of LEADERS.slice(1)) {
+    assert.equal(leaderDropWeight(type), RARITY_WEIGHTS[LEADER_RARITY[type]] / 2);
+  }
+
+  const unowned = ['king'];
+  assert.ok(leaderDropProbability(unowned) > leaderDropProbability([...unowned, 'general']));
+  assert.equal(rollLeaderReward(unowned, () => 0.99), null);
+  assert.equal(rollLeaderReward([...unowned, 'general', 'emperor'], () => 0), 'dragonking');
   assert.equal(rollLeaderReward(LEADERS, () => 0), null);
 });
 
