@@ -22,12 +22,13 @@ test('move grades distinguish blunders, missed tactics, mistakes and inaccuracie
 });
 
 test('top moves receive positional and tactical labels, not only a raw-score bucket', () => {
-  assert.equal(classifyMove({ score: 1.5, bestScore: 2.5, theoretical: true }), 'theoretical');
+  assert.equal(classifyMove({ score: 0.5, bestScore: 0.8, theoretical: true }), 'theoretical');
   assert.equal(classifyMove({ score: 2, bestScore: 2.6 }), 'excellent');
-  assert.equal(classifyMove({ score: 2.4, bestScore: 2.45 }), 'best');
+  assert.equal(classifyMove({ score: 0.5, bestScore: 0.55, bestMove: true }), 'best');
   assert.equal(classifyMove({ score: 2.4, bestScore: 2.45, difficult: true }), 'difficult');
   assert.equal(classifyMove({ score: 3.8, bestScore: 4, swing: true }), 'great');
   assert.equal(classifyMove({ score: 5.4, bestScore: 5.4, swing: true, decisive: true }), 'brilliant');
+  assert.equal(classifyMove({ score: 0.5, bestScore: 0.55, bestMove: true, risk: 1 }), 'blunder');
 });
 
 test('the evaluator recognizes a logical opening deployment as a theoretical move', () => {

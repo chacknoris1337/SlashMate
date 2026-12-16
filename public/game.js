@@ -5026,24 +5026,6 @@ class Main extends SoloEffects {
       shoutBrilliant();
       this.cameras.main.shake(180, 0.004);
     }
-    this.moveRatingNotice?.destroy();
-    const notice = this.add.container(W / 2, 76).setDepth(150),
-      noticeBg = this.add.rectangle(0, 0, 520, 48, 0x111722, 0.94).setStrokeStyle(3, g.col),
-      noticeText = this.add.text(0, 0, `${g.name}${rm.why ? ' · ' + rm.why : ''}`, {
-        fontFamily: 'Georgia, serif', fontSize: '18px', color: g.css,
-        stroke: '#080b11', strokeThickness: 4, align: 'center', wordWrap: { width: 480 },
-      }).setOrigin(0.5);
-    notice.add([noticeBg, noticeText]);
-    notice.setScale(0.82).setAlpha(0);
-    this.moveRatingNotice = notice;
-    this.tweens.add({ targets: notice, scale: 1, alpha: 1, duration: 180, ease: 'Back.easeOut' });
-    this.tweens.add({
-      targets: notice, y: 58, alpha: 0, delay: 2100, duration: 350,
-      onComplete: () => {
-        if (this.moveRatingNotice === notice) this.moveRatingNotice = null;
-        notice.destroy();
-      },
-    });
     const board = this.boardConfig || { bx: BX, by: BY, bw: BW, bh: BH, cell: CELL };
     const cx = Phaser.Math.Clamp(x, board.bx + 90, board.bx + board.bw - 90),
       cy = Math.max(board.by + 50, y - board.cell * 1.2);
@@ -5134,7 +5116,7 @@ class Main extends SoloEffects {
       targets: c,
       y: cy - 36,
       alpha: 0,
-      delay: 1300,
+      delay: 1400,
       duration: 600,
       onComplete: () => c.destroy(),
     });

@@ -254,7 +254,9 @@ test('summons and credited kills publish move-rating markers to the acting playe
   const victim = b.addUnit(cellX(5), cellY(6), 'black', 'pawn');
   victim.hp = 1;
   victim.hurt(10, true, false, attacker);
-  assert.ok(b.frame('white').events.some((event) => event.kind === 'rating' && event.side === 'white'));
+  const killRating = b.frame('white').events.find((event) => event.kind === 'rating' && event.side === 'white');
+  assert.ok(killRating);
+  assert.ok(!['blunder', 'missedChance', 'mistake', 'inaccuracy'].includes(killRating.grade));
 });
 
 test('reserve and potions work on either half; freeze only traps figures present at impact', () => {

@@ -285,6 +285,7 @@ export class Score {
       difficult,
       swing,
       decisive,
+      bestMove: compareAlternatives && bestScore - sc <= 0.12,
     });
     return { grade, score: sc, bestScore, why: top ? top[1] : '' };
   }
@@ -355,6 +356,7 @@ export class Score {
       difficult: current.difficult,
       swing: current.swing,
       decisive: current.decisive && bestScore - current.score <= 0.12,
+      bestMove: compareAlternatives && bestScore - current.score <= 0.12,
     });
     return { grade, score: current.score, bestScore, why: current.why };
   }
@@ -396,8 +398,9 @@ export class Score {
     else if (n === 3) add(1.6, 'Тройное убийство');
     else if (n === 2) add(0.8, 'Двойное убийство');
     const g2 = classifyMove({
-      score: sc,
-      bestScore: sc + (n >= 3 ? 0.1 : 0.45),
+      // A credited kill is a positive outcome; it should never be displayed as a blunder.
+      score: Math.max(0.9, sc),
+      bestScore: Math.max(0.9, sc) + (n >= 3 ? 0.1 : 0.45),
       swing: n >= 3 || vc >= kc + 3,
       decisive: n >= 4 && sc >= 4.8,
     });
