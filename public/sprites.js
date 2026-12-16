@@ -1,4 +1,4 @@
-import { CELL, TOWER, cardConfig } from './rules.js';
+import { CELL, TOWER, cardConfig, isLeader } from './rules.js';
 import { SFX } from './audio.js';
 const WEAPON_DEF = {
   katana: ['w_katana', 0.32, 1.55],
@@ -39,7 +39,7 @@ export class PieceSprite extends Phaser.GameObjects.Container {
     this.damageWobbleAmp = 0;
     this.appliedDamageAngle = 0;
     this.falling = false;
-    const isKing = type === 'king',
+    const isKing = isLeader(type),
       key = side + '_' + (this.cfg.sprite || type),
       feet = CELL * 0.4,
       size = isKing ? 1.08 : this.cfg.size || 0.9,
@@ -119,6 +119,34 @@ export class PieceSprite extends Phaser.GameObjects.Container {
       this.sword.angle = this.rest;
       parts.push(this.sword);
       if (w === 'dagger') this.sword.setAlpha(0);
+    }
+    if (w === 'flail') {
+      const chain = s.add.graphics();
+      chain.lineStyle(4, sd === 'white' ? 0x20232a : 0xe8ecf3, 1);
+      chain.beginPath(); chain.moveTo(CELL * 0.34, -CELL * 0.3); chain.lineTo(CELL * 0.72, -CELL * 0.47); chain.strokePath();
+      chain.fillStyle(sd === 'white' ? 0xd3d6dd : 0x30343e, 1);
+      chain.fillCircle(CELL * 0.82, -CELL * 0.5, CELL * 0.19);
+      chain.lineStyle(3, sd === 'white' ? 0x20232a : 0xe8ecf3, 1);
+      chain.strokeCircle(CELL * 0.82, -CELL * 0.5, CELL * 0.19);
+      this.flail = chain;
+      parts.push(chain);
+    }
+    if (w === 'dualKatana') {
+      this.sword = s.add.image(CELL * 0.32, -CELL * 0.2, 'w_katana_' + sd)
+        .setOrigin(0.5, 0.9).setDisplaySize(CELL * 0.34, CELL * 1.05);
+      this.sword2 = s.add.image(-CELL * 0.25, -CELL * 0.2, 'w_katana_' + sd)
+        .setOrigin(0.5, 0.9).setDisplaySize(CELL * 0.34, CELL * 1.05);
+      this.sword.angle = 32; this.sword2.angle = -32;
+      this.rest = 32;
+      parts.push(this.sword, this.sword2);
+    }
+    if (w === 'flamethrower') {
+      this.flamer = s.add.image(CELL * 0.34, -CELL * 0.23, 'w_shotgun_' + sd)
+        .setOrigin(0.2, 0.55).setDisplaySize(CELL * 0.92, CELL * 0.26);
+      const nozzle = s.add.graphics();
+      nozzle.fillStyle(sd === 'white' ? 0xff9e45 : 0xff6a22, 1);
+      nozzle.fillTriangle(CELL * 0.9, -CELL * 0.36, CELL * 1.2, -CELL * 0.23, CELL * 0.9, -CELL * 0.1);
+      parts.push(this.flamer, nozzle);
     }
     if (w === 'staff') {
       this.staff = s.add
@@ -384,6 +412,22 @@ export class PieceSprite extends Phaser.GameObjects.Container {
             });
           },
         });
+      },
+    });
+  }
+  dualSwing(hand = 0) {
+    const weapon = hand ? this.sword2 : this.sword;
+    if (!weapon || !weapon.scene || !this.scene) return;
+    const f = this.look, rest = (hand ? -1 : 1) * f * 32, scene = this.scene;
+    scene.tweens.add({
+      targets: weapon,
+      angle: f * (hand ? 55 : -55),
+      duration: 85,
+      ease: 'Sine.easeOut',
+      onComplete: () => {
+        if (!weapon.scene) return;
+        scene.tweens.add({ targets: weapon, angle: f * (hand ? -150 : 150), duration: 100, yoyo: true, ease: 'Quad.easeIn',
+          onComplete: () => { if (weapon.scene) weapon.angle = rest; } });
       },
     });
   }

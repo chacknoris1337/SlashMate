@@ -578,9 +578,82 @@ const TYPES = {
     dmg: 75,
     cd: 1900,
     weapon: 'shotgun',
-    desc: '',
+    leader: true,
+    desc: 'Стандартный главарь. Выходит на поле, когда разрушают башню.',
+  },
+  general: {
+    name: 'Генерал',
+    cost: 99,
+    hp: 820,
+    speed: 52,
+    range: 96,
+    dmg: 48,
+    cd: 950,
+    circleDmg: 58,
+    circleR: 1.7,
+    weapon: 'flail',
+    ai: 'general',
+    leader: true,
+    chainDmg: 54,
+    chainRange: 5.5,
+    chainCd: 4100,
+    size: 1.12,
+    desc: 'Конь в короне. Бьёт цепом по кругу рядом с собой и бросает его сквозь врагов; через пару секунд цеп возвращается.',
+  },
+  emperor: {
+    name: 'Император',
+    cost: 99,
+    hp: 540,
+    speed: 38,
+    range: 72,
+    dmg: 30,
+    cd: 850,
+    weapon: 'none',
+    ai: 'emperor',
+    leader: true,
+    leash: 4.5,
+    size: 1.05,
+    desc: 'Безоружный император остаётся рядом с разрушенной башней. Его сопровождает сильный телохранитель с двумя катанами.',
+  },
+  dragonking: {
+    name: 'Драконий король',
+    cost: 99,
+    hp: 900,
+    speed: 48,
+    range: 285,
+    dmg: 42,
+    cd: 760,
+    weapon: 'flamethrower',
+    ai: 'dragonking',
+    leader: true,
+    flameDmg: 44,
+    flameBurn: 10,
+    flameRange: 310,
+    flameArc: 0.62,
+    burnTime: 2600,
+    size: 1.12,
+    desc: 'Король с огнемётом поджигает всё перед собой. Может оседлать союзного драконбишопа; если тот погибнет, король упадёт и потеряет половину здоровья.',
+  },
+  imperialGuard: {
+    name: 'Императорский телохранитель',
+    cost: 99,
+    hp: 980,
+    speed: 76,
+    range: 68,
+    dmg: 38,
+    cd: 900,
+    weapon: 'dualKatana',
+    ai: 'imperialGuard',
+    guard: true,
+    dashDmg: 72,
+    dashRange: 5.2,
+    size: 1.08,
+    desc: 'Телохранитель императора: двумя катанами бьёт по очереди, рывком сокращает дистанцию и защищает императора.',
   },
 };
+const LEADERS = ['king', 'general', 'emperor', 'dragonking'];
+const LEADER_RARITY = { king: 0, general: 5, emperor: 5, dragonking: 5 };
+const isLeader = (type) => LEADERS.includes(type);
 const MASTER = {
   peasant: {
     note: '50% шанс двойни',
@@ -832,6 +905,10 @@ const RAR_OF = {
 Object.keys(RAR_OF).forEach((k) => {
   TYPES[k].rarity = RAR_OF[k];
 });
+Object.entries(LEADER_RARITY).forEach(([type, rarity]) => {
+  TYPES[type].rarity = rarity;
+});
+TYPES.imperialGuard.rarity = 5;
 // Estimated combat pressure follows mana cost tiers, not collection rarity.
 // Support spells and obstacles have no direct unit-threat score.
 const THREAT = {
@@ -847,7 +924,8 @@ const THREAT = {
   buffalo: 2.0, dknight: 2.0,
   queen: 2.2,
   amazon: 2.4,
-  recruit: 0.5, king: 0, freeze: 0, jumppot: 0, wall: 0, fire: 0, sapling: 0.3,
+  recruit: 0.5, king: 0, general: 2.5, emperor: 1.4, dragonking: 2.7, imperialGuard: 2.2,
+  freeze: 0, jumppot: 0, wall: 0, fire: 0, sapling: 0.3,
 };
 const ALL = [
   'peasant',
@@ -943,6 +1021,9 @@ export {
   TOWER,
   TYPES,
   MASTER,
+  LEADERS,
+  LEADER_RARITY,
+  isLeader,
   MODES,
   GRADES,
   GRADE_ORDER,

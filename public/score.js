@@ -10,6 +10,7 @@ import {
   BY,
   BH,
   MAX_MANA,
+  isLeader,
   clamp,
   distance,
   other,
@@ -172,7 +173,7 @@ export class Score {
     const myBase = cfg.squad ? TYPES[cfg.unit] : cfg,
       myPw = pwOf(myBase) * (cfg.squad || 1);
     const myT = towers.find((t) => t.side === 'white'),
-      myK = units.find((u) => u.side === 'white' && u.type === 'king' && !u.dead);
+      myK = units.find((u) => u.side === 'white' && isLeader(u.type) && !u.dead);
     const dT = myT ? distance(myT.x, myT.y, x, y) : 1e9;
     const threat = myT ? foes.filter((u) => distance(u.x, u.y, myT.x, myT.y) <= CELL * 5.5) : [];
     if (role === 'spell') {

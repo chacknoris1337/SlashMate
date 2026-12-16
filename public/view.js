@@ -1,4 +1,4 @@
-import { CELL, TYPES, TOWER, clamp, other } from './rules.js';
+import { CELL, TYPES, TOWER, clamp, other, isLeader } from './rules.js';
 import { SFX } from './audio.js';
 import { PieceSprite, TowerSprite } from './sprites.js';
 
@@ -176,7 +176,7 @@ export class BattleView {
         u.battleSide = data.side;
         this.units.set(data.id, u);
         if (!first && data.drop === undefined) {
-          const king = u.type === 'king';
+          const king = isLeader(u.type);
           SFX.play(king ? 'king' : 'spawn');
           s.dust(data.x, y + CELL * 0.4, 5, 14);
           s.ring(data.x, y, king ? 0xffd166 : u.side === 'white' ? 0x8fd3ff : 0xff8a8a);
@@ -201,8 +201,8 @@ export class BattleView {
         const white = this.side(b.side) === 'white',
           fill = white ? 0xffffff : 0x0d0d0d;
         const magic = b.type === 'ice' || b.type === 'magic',
-          specialColor = b.type === 'fireball' ? 0xff7438 : b.type === 'water' ? 0x58d9ff : b.type === 'bounce' ? 0xffd166 : null;
-        const r = magic ? 10 : b.type === 'heavy' ? 9 : b.type === 'cannon' || b.type === 'fireball' ? 11 : b.type === 'bounce' ? 8 : 5;
+          specialColor = b.type === 'fireball' ? 0xff7438 : b.type === 'water' ? 0x58d9ff : b.type === 'bounce' || b.type === 'chain' ? 0xffd166 : null;
+        const r = magic ? 10 : b.type === 'heavy' ? 9 : b.type === 'cannon' || b.type === 'fireball' ? 11 : b.type === 'bounce' ? 8 : b.type === 'chain' ? 7 : 5;
         const line = specialColor || (magic ? (b.type === 'ice' ? 0x8fd3ff : 0xb36cff) : white ? 0x000000 : 0xffffff);
         obj = b.type === 'arrow' ? s.add.rectangle(0, 0, 22, 4, fill) : s.add.circle(0, 0, r, specialColor || fill);
         obj.setStrokeStyle(r >= 10 ? 4 : 2, line).setDepth(20);
@@ -297,7 +297,7 @@ export class BattleView {
         if (u) s.tweens.add({ targets: u.sprite, alpha: 0.3, duration: 70, yoyo: true });
         break;
       case 'die':
-        if (e.type === 'king') s.boom(x, y);
+        if (isLeader(e.type)) s.boom(x, y);
         u?.fall(e);
         break;
       case 'swing':
@@ -389,6 +389,40 @@ export class BattleView {
         break;
       case 'blast':
         s.aoeBlast(x, y, e.r);
+        break;
+      case 'flame': {
+        const a = this.flip ? -e.a : e.a, range = e.range || CELL * 4,
+          beam = s.add.graphics().setDepth(25);
+        beam.fillStyle(0xff6a22, 0.36);
+        beam.beginPath();
+        beam.moveTo(x, y);
+        beam.lineTo(x + Math.cos(a - 0.42) * range, y + Math.sin(a - 0.42) * range);
+        beam.lineTo(x + Math.cos(a + 0.42) * range, y + Math.sin(a + 0.42) * range);
+        beam.closePath();
+        beam.fillPath();
+        beam.lineStyle(7, 0xffd166, 0.78);
+        beam.beginPath();
+        beam.moveTo(x + Math.cos(a) * CELL * 0.7, y + Math.sin(a) * CELL * 0.7);
+        beam.lineTo(x + Math.cos(a) * range, y + Math.sin(a) * range);
+        beam.strokePath();
+        s.tweens.add({ targets: beam, alpha: 0, duration: 360, onComplete: () => beam.destroy() });
+        SFX.play('shot');
+        s.cameras.main.shake(90, 0.003);
+        break;
+      }
+      case 'dualSlash':
+        SFX.play('swing', 1.35);
+        u?.dualSwing(e.hand);
+        s.slash(x, y, (e.hand ? -1 : 1) * (u?.look || 1), true);
+        break;
+      case 'mount':
+        s.ring(x, y, 0xffd166);
+        SFX.play('reveal');
+        break;
+      case 'mountFall':
+        s.dust(x, y + CELL * 0.3, 9, 20);
+        s.note('Драконий король упал и потерял половину здоровья!', x, y - CELL);
+        SFX.play('hit');
         break;
       case 'kingAttack':
         u?.kingAttack(e.sx, this.y(e.sy), this.flip ? -e.a : e.a);

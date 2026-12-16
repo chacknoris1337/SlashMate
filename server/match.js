@@ -43,6 +43,7 @@ export class Match {
         format: this.format,
         ranked: this.ranked,
         masters: p.masters,
+        leader: p.leader || 'king',
         ...(this.clanBattle
           ? {
               clanBattle: true,

@@ -1,4 +1,4 @@
-import { CELL, TOWER, THREAT, clamp, between, distance } from './rules.js';
+import { CELL, TOWER, THREAT, clamp, between, distance, isLeader } from './rules.js';
 const lerp = (a, b, t) => a + (b - a) * t;
 const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 function wallInfo(w, x, y) {
@@ -114,6 +114,12 @@ export class Unit {
     this.evadeT = 0;
     this.torpedoHeading = null;
     this.torpedoExploded = false;
+    this.chainCd = 900;
+    this.mountedOn = null;
+    this.mountRider = null;
+    this.dualStrike = 0;
+    this.dashCd = 0;
+    this.guardDashTarget = null;
   }
   effect(kind, data) {
     this.world.emit(kind, this.x, this.y, { id: this.id, ...data });
@@ -176,7 +182,7 @@ export class Unit {
       this.note('Уклонение!');
       return;
     }
-    if ((this.airborne || this.cfg.flying) && !ranged) return;
+    if ((this.airborne || this.cfg.flying || this.mountedOn) && !ranged) return;
     if (
       this.jumpBuffT > 0 &&
       !ranged &&
@@ -208,6 +214,14 @@ export class Unit {
         this.note('Блок!');
       }
     }
+    if (this.type === 'emperor' && src?.side && this.world.isEnemy(src.side, this.side)) {
+      const guard = this.world.units.find((unit) => unit.type === 'imperialGuard' && unit.side === this.side &&
+        !unit.dead && unit.landed && distance(this.x, this.y, unit.x, unit.y) <= CELL * 3.6);
+      if (guard) {
+        guard.hurt(n, crit, ranged, src);
+        return;
+      }
+    }
     if (this.type === 'king' && this.shield && !this.shield.dead) {
       this.shield.hurt(n, crit, ranged, src);
       return;
@@ -225,6 +239,7 @@ export class Unit {
     this.dead = true;
     this.deathDamage = Math.max(0, Number(lethalDamage) || 0);
     if (this.type === 'torpedo') this.world.torpedoBlast(this);
+    if (this.mountedOn?.mountRider === this) this.mountedOn.mountRider = null;
     if (this.heldBy) {
       this.heldBy.shield = null;
       this.heldBy = null;
@@ -473,7 +488,7 @@ export class Unit {
         )
           continue;
         if (distance(this.x, this.y, u.x, u.y) <= SR) {
-          if (u.type === 'king' && big) u.hurt(this.cfg.kingDmg || 150, true, true, this);
+          if (isLeader(u.type) && big) u.hurt(this.cfg.kingDmg || 150, true, true, this);
           else u.hurt(this.jdmg, true, big, this);
         }
       }
@@ -600,6 +615,8 @@ export class Unit {
     this.stompCd = Math.max(0, this.stompCd - dt);
     this.waterCd = Math.max(0, this.waterCd - dt);
     this.teleportCd = Math.max(0, this.teleportCd - dt);
+    this.chainCd = Math.max(0, this.chainCd - dt);
+    this.dashCd = Math.max(0, this.dashCd - dt);
     this.moving = false;
     if (this.airborne) {
       this.jumpUpdate(dt);
@@ -646,7 +663,22 @@ export class Unit {
       this.clampToBoard();
       return;
     }
-    if (this.type === 'king') {
+    if (this.type === 'emperor') {
+      this.emperorAI(dt);
+      this.clampToBoard();
+      return;
+    }
+    if (this.type === 'imperialGuard') {
+      this.imperialGuardAI(dt);
+      this.clampToBoard();
+      return;
+    }
+    if (this.type === 'dragonking') {
+      this.dragonkingAI(dt);
+      this.clampToBoard();
+      return;
+    }
+    if (isLeader(this.type)) {
       this.kingAI(dt);
       this.clampToBoard();
       return;
@@ -751,7 +783,7 @@ export class Unit {
     if (et) goal = { kind: 'tower', o: et };
     else {
       const k = this.world.units
-        .filter((u) => this.world.isEnemy(u.side, this.side) && u.type === 'king' && !u.dead)
+        .filter((u) => this.world.isEnemy(u.side, this.side) && isLeader(u.type) && !u.dead)
         .sort((a, b) => distance(this.x, this.y, a.x, a.y) - distance(this.x, this.y, b.x, b.y))[0];
       if (k) goal = { kind: 'unit', o: k };
     }
@@ -793,6 +825,150 @@ export class Unit {
     this.y += (my * this.cfg.speed * dt) / 1000;
     this.moving = true;
   }
+  emperorAI(dt) {
+    const anchor = this.leaderAnchor || { x: this.x, y: this.y },
+      leash = CELL * this.cfg.leash,
+      enemies = this.world.units.filter((unit) => this.world.isEnemy(unit.side, this.side) && !unit.dead && unit.landed &&
+        !unit.stealth && !unit.cfg.obstacle && distance(anchor.x, anchor.y, unit.x, unit.y) <= leash),
+      target = enemies.sort((a, b) => distance(this.x, this.y, a.x, a.y) - distance(this.x, this.y, b.x, b.y))[0];
+    if (!target) return;
+    const dx = target.x - this.x, dy = target.y - this.y, d = Math.hypot(dx, dy) || 1;
+    if (d <= this.cfg.range && this.cd <= 0) {
+      this.cd = this.cfg.cd;
+      this.setLook(dx >= 0 ? 1 : -1);
+      this.effect('thrust');
+      this.hit({ kind: 'unit', o: target, d }, this.cfg.dmg, 0xffd166);
+      return;
+    }
+    if (d > this.cfg.range && d <= leash) {
+      const step = Math.min(this.cfg.speed * dt / 1000, d - this.cfg.range * 0.75),
+        nx = this.x + dx / d * step,
+        ny = this.y + dy / d * step,
+        ax = nx - anchor.x,
+        ay = ny - anchor.y,
+        ad = Math.hypot(ax, ay);
+      if (ad <= leash) { this.x = nx; this.y = ny; }
+      else { this.x = anchor.x + ax / ad * leash; this.y = anchor.y + ay / ad * leash; }
+      this.moving = step > 0;
+      this.setLook(dx >= 0 ? 1 : -1);
+    }
+  }
+  guardStrike(target, hand) {
+    if (this.dead || target.dead || !this.world.isEnemy(target.side, this.side)) return;
+    this.setLook(target.x >= this.x ? 1 : -1);
+    this.effect('dualSlash', { hand });
+    target.hurt(this.cfg.dmg, true, false, this);
+    this.world.emit('slash', target.x, target.y, { look: this.look, big: true });
+  }
+  imperialGuardAI(dt) {
+    if (this.dashing) {
+      if (this.motion) return;
+      this.dashing = false;
+      const target = this.guardDashTarget;
+      this.guardDashTarget = null;
+      if (target && !target.dead && distance(this.x, this.y, target.x, target.y) <= this.cfg.range * 1.65) {
+        this.cd = Math.max(this.cd, this.cfg.cd);
+        this.guardStrike(target, 0);
+        this.world.delay(260, () => this.guardStrike(target, 1));
+      }
+    }
+    const emperor = this.world.units.find((unit) => unit.id === this.protects && !unit.dead),
+      anchor = emperor || this.world.home(this.side),
+      foes = this.world.units.filter((unit) => this.world.isEnemy(unit.side, this.side) && !unit.dead && unit.landed &&
+        !unit.stealth && !unit.cfg.obstacle && this.world.inHomeHalf(this.side, unit.x, unit.y)),
+      target = foes.sort((a, b) => {
+        const threatA = emperor ? distance(a.x, a.y, emperor.x, emperor.y) : 0,
+          threatB = emperor ? distance(b.x, b.y, emperor.x, emperor.y) : 0;
+        return threatA - threatB || distance(this.x, this.y, a.x, a.y) - distance(this.x, this.y, b.x, b.y);
+      })[0];
+    if (target) {
+      const d = distance(this.x, this.y, target.x, target.y);
+      if (d <= this.cfg.range && this.cd <= 0) {
+        this.cd = this.cfg.cd;
+        this.guardStrike(target, 0);
+        this.world.delay(260, () => this.guardStrike(target, 1));
+        return;
+      }
+      if (d > this.cfg.range && d <= CELL * this.cfg.dashRange && this.dashCd <= 0) {
+        const dx = target.x - this.x, dy = target.y - this.y, length = Math.hypot(dx, dy) || 1,
+          run = Math.max(0, d - this.cfg.range * 0.7),
+          dest = this.world.clampToHomeHalf(this.side, this.x + dx / length * run, this.y + dy / length * run);
+        this.dashCd = 2600;
+        this.dashing = true;
+        this.guardDashTarget = target;
+        this.moveTo(dest.x, dest.y, 420, true);
+        this.setLook(dx >= 0 ? 1 : -1);
+        this.effect('dash');
+        return;
+      }
+      if (d > this.cfg.range) {
+        const dx = target.x - this.x, dy = target.y - this.y, length = Math.hypot(dx, dy) || 1,
+          step = Math.min(this.cfg.speed * dt / 1000, d - this.cfg.range * 0.8),
+          pos = this.world.clampToHomeHalf(this.side, this.x + dx / length * step, this.y + dy / length * step);
+        this.x = pos.x; this.y = pos.y; this.moving = step > 0;
+        this.setLook(dx >= 0 ? 1 : -1);
+      }
+      return;
+    }
+    if (emperor) {
+      const d = distance(this.x, this.y, emperor.x, emperor.y);
+      if (d > CELL * 1.65) {
+        const dx = emperor.x - this.x, dy = emperor.y - this.y, length = Math.hypot(dx, dy) || 1,
+          step = Math.min(this.cfg.speed * dt / 1000, d - CELL * 1.2),
+          pos = this.world.clampToHomeHalf(this.side, this.x + dx / length * step, this.y + dy / length * step);
+        this.x = pos.x; this.y = pos.y; this.moving = step > 0;
+      }
+    }
+  }
+  dragonkingAI(dt) {
+    if (!this.mountedOn) {
+      const dragon = this.world.units.find((unit) => unit.type === 'dragonbishop' && unit.side === this.side &&
+        !unit.dead && !unit.mountRider && distance(this.x, this.y, unit.x, unit.y) <= CELL * 1.6);
+      if (dragon) {
+        this.mountedOn = dragon;
+        dragon.mountRider = this;
+        this.effect('mount', { target: dragon.id });
+      }
+    }
+    if (this.mountedOn && !this.mountedOn.dead) {
+      this.x = this.mountedOn.x;
+      this.y = this.mountedOn.y - CELL * 0.62;
+      this.moving = this.mountedOn.moving;
+      const target = this.enemy();
+      if (target && target.d <= this.cfg.flameRange && this.cd <= 0) {
+        this.cd = this.cfg.cd;
+        this.flameAttack(target.o.x, target.o.y);
+      }
+      return;
+    }
+    this.mountedOn = null;
+    this.kingAI(dt);
+  }
+  flameAttack(tx, ty) {
+    const a = Math.atan2(ty - this.y, tx - this.x),
+      range = this.cfg.flameRange;
+    this.setLook(Math.cos(a) >= 0 ? 1 : -1);
+    this.effect('flame', { a, range });
+    for (const unit of [...this.world.units]) {
+      if (unit === this || !this.world.isEnemy(unit.side, this.side) || unit.dead || !unit.landed || unit.stealth) continue;
+      const dx = unit.x - this.x, dy = unit.y - this.y, d = Math.hypot(dx, dy) || 1,
+        angle = Math.abs(wrapAngle(Math.atan2(dy, dx) - a));
+      if (d > range || angle > this.cfg.flameArc) continue;
+      unit.hurt(this.cfg.flameDmg, true, true, this);
+      if (!unit.dead) {
+        if (unit.burnT <= 0) unit.burnAcc = 0;
+        unit.burnT = Math.max(unit.burnT, this.cfg.burnTime);
+        unit.burnDmg = this.cfg.flameBurn;
+        unit.burnSrc = { x: this.x, y: this.y, side: this.side, type: this.type };
+      }
+    }
+    for (const tower of this.world.towers) {
+      if (!this.world.isEnemy(tower.side, this.side) || tower.dead) continue;
+      const dx = tower.x - this.x, dy = tower.y - this.y, d = Math.hypot(dx, dy) || 1,
+        angle = Math.abs(wrapAngle(Math.atan2(dy, dx) - a));
+      if (d <= range + TOWER.radius && angle <= this.cfg.flameArc) tower.hurt(this.cfg.flameDmg);
+    }
+  }
   kingAI(dt) {
     this.kThink -= dt;
     const et = this.world.enemyTower(this.side, this.x, this.y);
@@ -803,7 +979,7 @@ export class Unit {
       enemyKing = null;
     for (const u of [...this.world.units]) {
       if (this.world.isAlly(u.side, this.side) || u.dead || !u.landed || u.stealth || u.cfg.obstacle) continue;
-      if (u.type === 'king' && (!enemyKing || distance(this.x, this.y, u.x, u.y) < distance(this.x, this.y, enemyKing.x, enemyKing.y))) enemyKing = u;
+      if (isLeader(u.type) && (!enemyKing || distance(this.x, this.y, u.x, u.y) < distance(this.x, this.y, enemyKing.x, enemyKing.y))) enemyKing = u;
       const dx = this.x - u.x,
         dy = this.y - u.y,
         d = Math.hypot(dx, dy) || 1;
@@ -861,7 +1037,26 @@ export class Unit {
       this.shield.y += (ty - this.shield.y) * k;
     }
     if (this.cd <= 0) {
-      if (nearest && nd <= this.cfg.range) this.fireShotgun(nearest.x, nearest.y, et);
+      if (this.type === 'general') {
+        if (nearest && nd <= this.cfg.range) {
+          this.cd = this.cfg.cd;
+          this.circleAttack();
+        } else if (nearest && nd <= CELL * this.cfg.chainRange && this.chainCd <= 0) {
+          this.chainCd = this.cfg.chainCd;
+          this.world.throwChain(this, nearest);
+        } else if (et && goalDist <= this.cfg.range + TOWER.radius) {
+          this.cd = this.cfg.cd;
+          this.circleAttack();
+        }
+      } else if (this.type === 'dragonking') {
+        if (nearest && nd <= this.cfg.flameRange) {
+          this.cd = this.cfg.cd;
+          this.flameAttack(nearest.x, nearest.y);
+        } else if (et && goalDist <= this.cfg.flameRange + TOWER.radius) {
+          this.cd = this.cfg.cd;
+          this.flameAttack(et.x, et.y);
+        }
+      } else if (nearest && nd <= this.cfg.range) this.fireShotgun(nearest.x, nearest.y, et);
       else if (et && goalDist <= this.cfg.range + TOWER.radius) this.fireShotgun(et.x, et.y, et);
     }
     if (this.kThink <= 0) {
@@ -1370,7 +1565,7 @@ export class Unit {
   }
   dealDamage(t, dmg, color, crit) {
     if (!t.o || t.o.dead) return;
-    if (this.cfg.backstab && this.stealth && t.kind === 'unit' && t.o.type !== 'king' && !t.o.cfg.obstacle) {
+    if (this.cfg.backstab && this.stealth && t.kind === 'unit' && !isLeader(t.o.type) && !t.o.cfg.obstacle) {
       dmg = Math.min(60, Math.round(dmg * this.cfg.backstab));
       crit = true;
       this.world.emit('note', t.o.x, t.o.y, { text: 'В спину!' });
@@ -1409,7 +1604,7 @@ export class Unit {
     for (const u of [...this.world.units]) {
       if (this.world.isAlly(u.side, this.side) || u.dead || !u.landed || u.stealth || u.cfg.obstacle) continue;
       if (distance(this.x, this.y, u.x, u.y) <= RR) {
-        u.hurt(u.type === 'king' ? dmg * (this.cfg.kingMul || 1) : dmg, false, false, this);
+        u.hurt(isLeader(u.type) ? dmg * (this.cfg.kingMul || 1) : dmg, false, false, this);
       }
     }
     const et = this.world.enemyTower(this.side, this.x, this.y);
@@ -1447,7 +1642,7 @@ export class Unit {
     this.bowCd = this.cfg.bowCd;
   }
   knockOf(o, dist) {
-    if (!o || o.dead || !o.cfg || o.cfg.obstacle || o.type === 'king' || o.airborne) return;
+    if (!o || o.dead || !o.cfg || o.cfg.obstacle || isLeader(o.type) || o.airborne) return;
     const ux = o.x - this.x,
       uy = o.y - this.y,
       ud = Math.hypot(ux, uy) || 1,
@@ -1533,7 +1728,7 @@ export class Unit {
     this.hookCd -= dt;
     if (this.hookCd <= 0 && t.kind === 'unit' && !t.o.dead) {
       const o = t.o,
-        pullable = !o.cfg.obstacle && o.type !== 'king' && !o.airborne;
+        pullable = !o.cfg.obstacle && !isLeader(o.type) && !o.airborne;
       if (pullable && t.d > CELL * 2.4 && t.d <= this.cfg.hookRange && Math.random() < 0.65) {
         this.hookCd = this.cfg.hookCd;
         this.hookLine(o.x, o.y);

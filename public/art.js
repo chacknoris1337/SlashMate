@@ -46,7 +46,43 @@ function drawNewPiece(x, type, fill, line) {
     x.lineTo(103,y); x.lineTo(119,y-11); x.lineTo(114,y+11);
   });
 
-  if (type === 'chancellor') {
+  if (type === 'general') {
+    // Crowned horse head and arched neck, distinct from the ordinary knight.
+    path(() => {
+      x.moveTo(53, 150); x.quadraticCurveTo(53, 117, 65, 96); x.lineTo(84, 81);
+      x.quadraticCurveTo(71, 62, 73, 39); x.lineTo(60, 17); x.lineTo(88, 32);
+      x.quadraticCurveTo(105, 23, 119, 35); x.lineTo(147, 29); x.lineTo(130, 51);
+      x.quadraticCurveTo(139, 66, 133, 82); x.lineTo(118, 91); x.quadraticCurveTo(122, 120, 137, 150);
+      x.closePath();
+    });
+    stroke(() => { x.moveTo(115, 60); x.lineTo(128, 59); }, 5);
+    crown(28); base();
+  } else if (type === 'emperor') {
+    path(() => {
+      x.moveTo(61, 141); x.quadraticCurveTo(72, 111, 73, 88); x.lineTo(76, 69);
+      x.quadraticCurveTo(90, 56, 104, 69); x.lineTo(108, 88); x.quadraticCurveTo(108, 112, 120, 141);
+      x.closePath();
+    });
+    head(54, 18);
+    x.beginPath(); x.roundRect(60, 25, 60, 11, 4); fs();
+    path(() => { x.moveTo(68, 28); x.lineTo(73, 8); x.lineTo(107, 8); x.lineTo(114, 28); x.closePath(); });
+    stroke(() => { x.moveTo(77, 57); x.lineTo(103, 57); }, 4);
+    base();
+  } else if (type === 'dragonking') {
+    body(); head(55, 20);
+    crown(36);
+    path(() => { x.moveTo(106, 56); x.lineTo(145, 68); x.lineTo(126, 80); x.lineTo(105, 74); });
+    x.beginPath(); x.roundRect(131, 62, 28, 9, 4); fs();
+    x.fillStyle = fill;
+    x.beginPath(); x.arc(160, 66, 7, 0, Math.PI * 2); x.fill();
+    base();
+  } else if (type === 'imperialGuard') {
+    path(() => { x.moveTo(60, 142); x.lineTo(66, 92); x.lineTo(73, 78); x.lineTo(107, 78); x.lineTo(115, 92); x.lineTo(120, 142); x.closePath(); });
+    x.beginPath(); x.arc(90, 56, 22, Math.PI, 0); fs();
+    x.beginPath(); x.roundRect(65, 49, 50, 12, 5); fs();
+    stroke(() => { x.moveTo(70, 97); x.lineTo(110, 127); x.moveTo(110, 97); x.lineTo(70, 127); }, 6);
+    base();
+  } else if (type === 'chancellor') {
     body(); head(55,19);
     crown(42);
     base();
@@ -146,7 +182,7 @@ function drawNewPiece(x, type, fill, line) {
   }
 }
 function drawPiece(x, type, fill, line) {
-  if (['chancellor', 'archbishop', 'alfil', 'grasshopper', 'dragonbishop', 'dabbaba', 'alibaba', 'ferz', 'weasel', 'berolina', 'torpedo'].includes(type)) {
+  if (['general', 'emperor', 'dragonking', 'imperialGuard', 'chancellor', 'archbishop', 'alfil', 'grasshopper', 'dragonbishop', 'dabbaba', 'alibaba', 'ferz', 'weasel', 'berolina', 'torpedo'].includes(type)) {
     drawNewPiece(x, type, fill, line);
     return;
   }
@@ -1705,6 +1741,10 @@ export function prepareArt(scene, challengers) {
       'queen',
       'lady',
       'king',
+      'general',
+      'emperor',
+      'dragonking',
+      'imperialGuard',
       'reserve',
       'stonegen',
       'wizard',
