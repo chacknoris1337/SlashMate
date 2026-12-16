@@ -242,6 +242,21 @@ test('battle frames report each move\'s cost and signed tempo rating to both pla
   assert.deepEqual(b.frame('black').playEvents, b.frame('white').playEvents);
 });
 
+test('summons and credited kills publish move-rating markers to the acting player', () => {
+  const b = make(['pawn', 'bishop', 'rook']);
+  b.players.white.mana = MAX_MANA;
+  assert.equal(play(b, 'white', 'pawn', 2, 6), null);
+  assert.ok(b.frame('white').events.some((event) => event.kind === 'rating' && event.side === 'white'));
+  assert.equal(b.frame('black').events.some((event) => event.kind === 'rating' && event.side === 'white'), false);
+
+  b.events.length = 0;
+  const attacker = b.addUnit(cellX(4), cellY(6), 'white', 'rook');
+  const victim = b.addUnit(cellX(5), cellY(6), 'black', 'pawn');
+  victim.hp = 1;
+  victim.hurt(10, true, false, attacker);
+  assert.ok(b.frame('white').events.some((event) => event.kind === 'rating' && event.side === 'white'));
+});
+
 test('reserve and potions work on either half; freeze only traps figures present at impact', () => {
   const b = make(['reserve', 'freeze', 'pawn'], 'standard', ['reserve']);
   b.players.white.mana = b.players.black.mana = MAX_MANA;
