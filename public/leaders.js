@@ -1,4 +1,4 @@
-import { LEADERS } from './rules.js';
+import { ALL, LEADERS } from './rules.js';
 
 export const LEADER_DROP_CHANCE = 0.03;
 
@@ -6,6 +6,13 @@ export function normalizeLeaderInventory(value) {
   const owned = new Set(Array.isArray(value) ? value.filter((type) => LEADERS.includes(type)) : []);
   owned.add('king');
   return [...LEADERS.filter((type) => owned.has(type))];
+}
+
+export function leaderCollectionCounts(ownedFigures, ownedLeaders) {
+  const figureList = ownedFigures instanceof Set ? [...ownedFigures] : Array.isArray(ownedFigures) ? ownedFigures : [],
+    figures = new Set(figureList.filter((type) => ALL.includes(type))),
+    leaders = new Set(normalizeLeaderInventory(ownedLeaders));
+  return { owned: figures.size + leaders.size, total: ALL.length + LEADERS.length };
 }
 
 export function equippedLeader(value, ownedLeaders) {
