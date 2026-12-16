@@ -40,6 +40,7 @@ import { BattleView } from './view.js';
 import { SoloEffects, CHALLENGERS } from './solo.js';
 import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
+import { clearStarterMasteryForCraft } from './crafting.js';
 import {
   ACHIEVEMENTS,
   ACHIEVEMENT_MODES,
@@ -163,7 +164,7 @@ const RECIPES = [
   { res: 'buffalo', a: 'knight', b: 'camel' },
   { res: 'amazon', a: 'queen', b: 'knight' },
   { res: 'dknight', a: 'knight', b: 'knight' },
-  { res: 'chancellor', a: 'queen', b: 'knight' },
+  { res: 'chancellor', a: 'queen', b: 'ferz' },
   { res: 'archbishop', a: 'bishop', b: 'peasant' },
   { res: 'alfil', a: 'rook', b: 'camel' },
   { res: 'grasshopper', a: 'jumper', b: 'jumppot' },
@@ -3994,10 +3995,14 @@ class Lobby extends Phaser.Scene {
     owned.add(rec.res);
     knownRecipes.add(idx);
     const victim = Phaser.Utils.Array.GetRandom(sel);
-    let lost = null;
+    let lost = null,
+      masteryLost = false;
     if (!START.includes(victim)) {
       owned.delete(victim);
       lost = victim;
+    } else {
+      masteryLost = clearStarterMasteryForCraft(mastery, victim, START);
+      if (masteryLost) saveMastery();
     }
     playerDeck = ALL.filter((t) => playerDeck.includes(t) && owned.has(t));
     saveOwned();
@@ -4013,7 +4018,11 @@ class Lobby extends Phaser.Scene {
       'Создано: ' +
       TYPES[rec.res].name +
       '. ' +
-      (lost ? 'Пропала: ' + TYPES[lost].name : 'Стартовая фигура уцелела');
+      (lost
+        ? 'Пропала: ' + TYPES[lost].name
+        : masteryLost
+          ? 'Стартовая фигура уцелела, но мастерство потеряно'
+          : 'Стартовая фигура уцелела');
     this.craftSel = [];
     SFX.play('reveal');
     this.cameras.main.flash(180, 255, 240, 160);
