@@ -1,11 +1,11 @@
-import { ALL, DECK_MIN, DECK_MAX, MODES } from '../public/rules.js';
+import { ALL, DECK_MIN, DECK_MAX, MODES, LEADERS } from '../public/rules.js';
 import { Match } from './match.js';
 import { ClanStore } from './clans.js';
 
 const HEARTBEAT = 4000;
 const RESULT_TTL = 90000;
 
-function validDeck({ deck, masters, mode }) {
+function validDeck({ deck, masters, mode, leader = 'king' }) {
   return (
     Array.isArray(deck) &&
     deck.length >= DECK_MIN &&
@@ -16,6 +16,7 @@ function validDeck({ deck, masters, mode }) {
     masters.length <= deck.length &&
     masters.every((card) => deck.includes(card)) &&
     new Set(masters).size === masters.length &&
+    LEADERS.includes(leader) &&
     typeof mode === 'string' &&
     Object.hasOwn(MODES, mode)
   );
@@ -97,6 +98,7 @@ export class Arena {
         deck: message.deck,
         masters: message.masters,
         mode: message.mode,
+        leader: message.leader || 'king',
         playerId: clanBattle ? message.playerId : null,
         accountId: peer.accountId || null,
         clanId: clan?.id ?? null,

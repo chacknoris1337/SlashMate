@@ -108,7 +108,7 @@ test("crate, named-boss, and specific-craft quests advance only for matching eve
   assert.equal(passQuestStatus(quests, "season", "season-craft-dragonbishop", now).complete, true);
 });
 
-test("selling returns more tokens for rarer figures and protects starter/minimum-deck pieces", () => {
+test("selling returns more tokens for rarer figures and protects starter pieces", () => {
   const owned = new Set(["pawn", "knight", "dragonbishop", "bishop"]);
   assert.deepEqual([0, 1, 2, 3, 4, 5].map(pieceSellValue), [1, 2, 3, 4, 5, 6]);
   assert.equal(canSellPiece("pawn", owned, ["pawn", "knight", "bishop"], 3, ["pawn", "knight", "bishop"]), false);

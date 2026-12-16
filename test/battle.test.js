@@ -187,6 +187,23 @@ test('the 11 new figures are catalogued and their signature attacks run in the b
   assert.equal(deathEvent.deathDamage, doomed.max, 'death events carry lethal-hit strength to the visual layer');
 });
 
+test('summoning clears its hand slot and refills it only after one second', () => {
+  const battle = make(['pawn', 'knight', 'bishop']);
+  const player = battle.players.white;
+  player.mana = MAX_MANA;
+  const slot = player.hand.indexOf('pawn');
+  assert.notEqual(slot, -1);
+  const error = battle.play('white', { rev: player.rev, slot, card: 'pawn', c: 4, r: 7 });
+  assert.equal(error, null);
+  assert.equal(player.hand[slot], null);
+  assert.equal(player.drawAt[slot], 1000);
+  advance(battle, 960);
+  assert.equal(player.hand[slot], null);
+  advance(battle, 40);
+  assert.ok(player.hand[slot]);
+  assert.equal(player.drawAt[slot], 0);
+});
+
 test('placement: board, both sides, hand revision, cost, two-cell obstacles', () => {
   const b = make(['wall', 'pawn', 'knight']);
   const p = b.players.black;

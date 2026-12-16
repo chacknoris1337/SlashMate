@@ -22,6 +22,8 @@ import {
   drawFrom,
   pickOf,
   other,
+  LEADERS,
+  isLeader,
 } from './rules.js';
 import { Unit } from './unit.js';
 import { Score } from './score.js';
@@ -51,12 +53,12 @@ class Tower {
       if (this.world.mode === 'strategy' && this.world.format === 'duel') {
         this.world.winner = this.world.isEnemy(this.side, 'white') ? 'white' : 'black';
         this.world.killer = { name: 'Башня', side: this.world.winner };
-      } else this.world.addUnit(this.x, this.y + CELL * 0.3, this.side, 'king');
+      } else this.world.spawnLeader(this.side, this.x, this.y + CELL * 0.3);
     }
   }
 }
 
-function player({ deck, masters = [], mana = 0, energy = 1, mode = 'standard' }) {
+function player({ deck, masters = [], mana = 0, energy = 1, mode = 'standard', leader = 'king' }) {
   const cardPool = mode === 'strategy'
     ? deck.filter((type) => TYPES[type] && !TYPES[type].obstacle && !TYPES[type].spell && !TYPES[type].squad && type !== 'king')
     : deck;
@@ -64,7 +66,9 @@ function player({ deck, masters = [], mana = 0, energy = 1, mode = 'standard' })
   return {
     deck: usableDeck.slice(),
     masters: new Set(masters),
+    leader: LEADERS.includes(leader) ? leader : 'king',
     hand: startHand(usableDeck),
+    drawAt: [0, 0, 0],
     cooldowns: {},
     rerollReadyAt: 0,
     buildReadyAt: 0,
@@ -161,6 +165,20 @@ export class Battle {
       };
     }
     return { x: this.bx + this.bw / 2, y: this.by + (side === 'white' ? this.rows - 0.9 : 0.9) * CELL };
+  }
+  inHomeHalf(side, x, y) {
+    const home = this.home(side), cx = this.bx + this.bw / 2, cy = this.by + this.bh / 2;
+    return (Math.abs(home.x - cx) < 1 || (home.x < cx ? x <= cx : x >= cx)) &&
+      (Math.abs(home.y - cy) < 1 || (home.y < cy ? y <= cy : y >= cy));
+  }
+  clampToHomeHalf(side, x, y) {
+    const home = this.home(side), cx = this.bx + this.bw / 2, cy = this.by + this.bh / 2, m = CELL * 0.4;
+    const loX = this.bx + m, hiX = this.bx + this.bw - m,
+      loY = this.by + m, hiY = this.by + this.bh - m;
+    return {
+      x: Math.abs(home.x - cx) < 1 ? clamp(x, loX, hiX) : home.x < cx ? clamp(x, loX, cx - m) : clamp(x, cx + m, hiX),
+      y: Math.abs(home.y - cy) < 1 ? clamp(y, loY, hiY) : home.y < cy ? clamp(y, loY, cy - m) : clamp(y, cy + m, hiY),
+    };
   }
   teamOf(side) {
     if (this.format === 'teams4') return FOUR_PLAYER_TEAMS[side];
@@ -301,7 +319,7 @@ export class Battle {
       return null;
     }
     if (actionType !== 'summon') return 'card';
-    if (!Number.isInteger(slot) || slot < 0 || slot >= p.hand.length || card !== p.hand[slot]) return 'hand';
+    if (!Number.isInteger(slot) || slot < 0 || slot >= p.hand.length || !p.hand[slot] || card !== p.hand[slot]) return 'hand';
     if (!Number.isInteger(c) || !Number.isInteger(r) || c < 0 || c >= this.cols || r < 0 || r >= this.rows) return 'bounds';
     if (this.mode === 'strategy' && squad !== 0 && squad !== 1) return 'command';
     if (this.mode === 'strategy') {
@@ -318,11 +336,12 @@ export class Battle {
     if (this.mode === 'strategy') p.cooldowns[card] = this.now + 3500;
     else {
       p.mana -= cfg.cost;
-      p.hand[slot] = drawFrom(
-        p.deck,
-        p.hand.filter((_, i) => i !== slot),
-        card,
-      );
+      p.hand[slot] = null;
+      p.drawAt[slot] = this.now + 1000;
+      this.delay(1000, () => {
+        p.hand[slot] = drawFrom(p.deck, p.hand.filter((type, i) => i !== slot && type), card);
+        p.drawAt[slot] = 0;
+      });
     }
     p.rev++;
     this.playLog.push({ seq: ++this.playSequence, side, rev: p.rev, cost: cfg.cost, tempo });
@@ -334,6 +353,25 @@ export class Battle {
     const u = new Unit(this, x, y, side, type);
     this.units.push(u);
     return u;
+  }
+  spawnLeader(side, x, y) {
+    const type = this.players[side]?.leader || 'king',
+      leader = this.addUnit(x, y, side, type);
+    leader.leaderAnchor = { x, y };
+    if (type === 'emperor') {
+      const home = this.home(side),
+        dx = this.bx + this.bw / 2 - home.x,
+        dy = this.by + this.bh / 2 - home.y,
+        d = Math.hypot(dx, dy) || 1;
+      const guard = this.addUnit(
+        clamp(x + (dx / d) * CELL * 0.9, this.bx + CELL * 0.4, this.bx + this.bw - CELL * 0.4),
+        clamp(y + (dy / d) * CELL * 0.9, this.by + CELL * 0.4, this.by + this.bh - CELL * 0.4),
+        side,
+        'imperialGuard',
+      );
+      guard.protects = leader.id;
+    }
+    return leader;
   }
   spawn(c, r, side, type, squad = 0) {
     const x = type === 'wall' ? this.bx + (Math.min(c, this.cols - 2) + 1) * CELL : this.cellX(c),
@@ -377,10 +415,18 @@ export class Battle {
       fallDir,
       deathDamage: round(u.deathDamage || 0),
     });
+    if (u.type === 'dragonbishop') {
+      for (const rider of this.units.filter((unit) => unit.type === 'dragonking' && unit.mountedOn === u)) {
+        rider.mountedOn = null;
+        rider.hp = Math.max(1, Math.ceil(rider.hp / 2));
+        rider.y = Math.min(this.by + this.bh - CELL * 0.4, rider.y + CELL * 0.65);
+        rider.effect('mountFall', { hp: round(rider.hp) });
+      }
+    }
     if (u.cfg.obstacle || u.type === 'sapling') return;
     const enemy = this.format === 'duel' ? other(u.side) : this.enemySide(u.side, u.x, u.y),
       src = u.lastSrc;
-    if (u.type === 'king') {
+    if (isLeader(u.type)) {
       this.kingDeaths[u.side] = this.now;
       if (this.format === 'ffa4' || this.format === 'teams4') {
         this.eliminate(u.side);
@@ -416,7 +462,7 @@ export class Battle {
     this.duckCd -= dt;
     if (this.duckCd > 0) return;
     this.duckCd = between(8000, 11000);
-    const pool = this.units.filter((u) => !u.cfg.obstacle && u.landed && u.type !== 'king');
+    const pool = this.units.filter((u) => !u.cfg.obstacle && u.landed && !isLeader(u.type));
     const target =
       pool.length && Math.random() < 0.55
         ? pickOf(pool)
@@ -489,6 +535,59 @@ export class Battle {
     }
     this.bullets.push(bullet);
     this.emit('shoot', x, y, { id: u.id, type });
+  }
+  throwChain(owner, target) {
+    const dx = target.x - owner.x, dy = target.y - owner.y, length = Math.hypot(dx, dy) || 1,
+      speed = 390;
+    this.bullets.push({
+      id: this.nextId++, type: 'chain', side: owner.side, ownerId: owner.id,
+      x: owner.x + dx / length * CELL * 0.65, y: owner.y + dy / length * CELL * 0.65,
+      vx: dx / length * speed, vy: dy / length * speed, speed, travelled: 0,
+      maxDistance: CELL * owner.cfg.chainRange, phase: 'out', returnWait: 0,
+      dmg: owner.cfg.chainDmg, hitIds: new Set(), src: { x: owner.x, y: owner.y, side: owner.side, type: owner.type },
+    });
+    owner.setLook?.(dx >= 0 ? 1 : -1);
+    owner.note?.('Цеп летит!');
+  }
+  chainStep(b, dt) {
+    const owner = this.units.find((unit) => unit.id === b.ownerId && !unit.dead);
+    if (!owner) return true;
+    if (b.phase === 'out') {
+      const step = Math.min(b.speed * dt / 1000, b.maxDistance - b.travelled);
+      b.x += b.vx / b.speed * step;
+      b.y += b.vy / b.speed * step;
+      b.travelled += step;
+      for (const unit of [...this.units]) {
+        if (this.isAlly(unit.side, b.side) || unit.dead || !unit.landed || unit.stealth || unit.cfg.obstacle || b.hitIds.has(unit.id)) continue;
+        if (distance(b.x, b.y, unit.x, unit.y) <= CELL * 0.58) {
+          b.hitIds.add(unit.id);
+          unit.hurt(b.dmg, true, true, b.src);
+          this.emit('slash', unit.x, unit.y, { look: Math.sign(b.vx) || 1, big: true });
+        }
+      }
+      for (const tower of this.towers) {
+        if (this.isAlly(tower.side, b.side) || tower.dead || b.hitIds.has(tower.id)) continue;
+        if (distance(b.x, b.y, tower.x, tower.y) <= TOWER.radius * 0.55) {
+          b.hitIds.add(tower.id);
+          tower.hurt(b.dmg * 0.6);
+        }
+      }
+      if (b.travelled >= b.maxDistance) {
+        b.phase = 'wait';
+        b.returnWait = 760;
+      }
+      return false;
+    }
+    if (b.phase === 'wait') {
+      b.returnWait -= dt;
+      if (b.returnWait <= 0) b.phase = 'return';
+      return false;
+    }
+    const dx = owner.x - b.x, dy = owner.y - b.y, d = Math.hypot(dx, dy) || 1,
+      step = Math.min(b.speed * 1.25 * dt / 1000, d);
+    b.x += dx / d * step;
+    b.y += dy / d * step;
+    return d <= step + CELL * 0.25;
   }
   torpedoBlast(torpedo) {
     if (torpedo.torpedoExploded) return;
@@ -576,6 +675,10 @@ export class Battle {
   updateBullets(dt) {
     for (let i = this.bullets.length - 1; i >= 0; i--) {
       const b = this.bullets[i];
+      if (b.type === 'chain') {
+        if (this.chainStep(b, dt)) this.bullets.splice(i, 1);
+        continue;
+      }
       if (b.type === 'bounce') {
         if (this.ricochetStep(b, dt)) this.bullets.splice(i, 1);
         continue;
@@ -594,7 +697,7 @@ export class Battle {
         else {
           t.hurt(b.dmg, b.crit, true, b.src);
           if (b.freeze) t.freeze?.(b.freeze);
-          if (b.knock && t.moveTo && !t.dead && t.type !== 'king' && !t.airborne) {
+          if (b.knock && t.moveTo && !t.dead && !isLeader(t.type) && !t.airborne) {
             const ux = t.x - b.src.x, uy = t.y - b.src.y, d = Math.hypot(ux, uy) || 1, m = CELL * 0.4;
             t.moveTo(
               clamp(t.x + (ux / d) * b.knock, this.bx + m, this.bx + this.bw - m),
@@ -615,7 +718,7 @@ export class Battle {
     if (!this.controlPoints.length) return;
     for (const point of this.controlPoints) {
       const inside = (side) => this.units.some((u) =>
-        u.side === side && u.landed && !u.dead && !u.cfg.obstacle && u.type !== 'king' &&
+        u.side === side && u.landed && !u.dead && !u.cfg.obstacle && !isLeader(u.type) &&
         distance(u.x, u.y, point.x, point.y) <= point.radius,
       );
       const white = inside('white'), black = inside('black');
@@ -679,7 +782,9 @@ export class Battle {
       time: Math.round(this.now),
       board: { cols: this.cols, rows: this.rows, bx: this.bx, by: this.by, bw: this.bw, bh: this.bh, cell: CELL },
       rev: p.rev,
+      leader: p.leader,
       hand: p.hand.slice(),
+      drawAt: p.drawAt.slice(),
       cooldowns: { ...p.cooldowns },
       rerollReadyAt: p.rerollReadyAt,
       buildReadyAt: p.buildReadyAt,
@@ -701,6 +806,7 @@ export class Battle {
       units: this.units.filter(visible).map((u) => ({
         ...pos(u),
         type: u.type,
+        mounted: Boolean(u.mountedOn),
         terrain: u.terrain || undefined,
         terrainKind: u.terrain ? u.terrainKind : undefined,
         squad: this.mode === 'strategy' && u.side === side ? u.squad : undefined,
@@ -723,7 +829,8 @@ export class Battle {
           ...pos(b),
           type: b.type,
           angle: b.type === 'arrow' ? Math.atan2(b.target.y - b.y, b.target.x - b.x)
-            : b.type === 'bounce' ? Math.atan2(b.vy, b.vx) : undefined,
+            : b.type === 'bounce' || b.type === 'chain' ? Math.atan2(b.vy, b.vx) : undefined,
+          phase: b.type === 'chain' ? b.phase : undefined,
         })),
       zones: this.zones.filter(visible).map((z) => ({ ...pos(z), type: z.type })),
       events: this.events.filter((e) => (e.kind === 'rating' ? e.side === side : visible(e))),

@@ -1,5 +1,5 @@
 import { Effects } from './vfx.js';
-import { W, H, BX, BY, BW, BH, COLS, ROWS, CELL, MAX_MANA, ALL, TYPES, pickOf } from './rules.js';
+import { W, H, BX, BY, BW, BH, COLS, ROWS, CELL, MAX_MANA, ALL, TYPES, pickOf, isLeader } from './rules.js';
 import { SFX } from './audio.js';
 import { magicText } from './typography.js';
 
@@ -888,7 +888,7 @@ export class SoloEffects extends Effects {
       this.say('ability', true);
     } else if (ch.ability === 'laser') {
       const c = foes
-        .filter((u) => u.type !== 'king')
+        .filter((u) => !isLeader(u.type))
         .sort((a, b) => (b.cfg.cost || 0) - (a.cfg.cost || 0))
         .slice(0, 3);
       if (!c.length) return;

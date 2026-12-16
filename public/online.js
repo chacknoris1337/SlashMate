@@ -53,8 +53,9 @@ export class Online {
     this.lastOnline = this.started;
   }
 
-  search(deck, masters, mode, queueOptions = null) {
+  search(deck, masters, mode, queueOptions = null, leader = 'king') {
     this.join = { type: 'join', deck, masters, mode };
+    if (leader !== 'king') this.join.leader = leader;
     if (queueOptions?.format === 'ffa4' || queueOptions?.format === 'teams4') this.join.format = queueOptions.format;
     if (queueOptions?.queue === 'clan' && typeof queueOptions.playerId === 'string') {
       this.join.queue = 'clan';

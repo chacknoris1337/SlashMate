@@ -62,6 +62,18 @@ async function pair(url, a, b) {
   return { white, black, id: m.id, mode: m.mode, blackTicket: n.ticket };
 }
 
+test('equipped leaders are validated and included in both online match handshakes', async (t) => {
+  const url = await server(t);
+  const white = await guest(url, { ...join(), leader: 'general' });
+  await white.read('queued');
+  const black = await guest(url, { ...join(), leader: 'dragonking' });
+  const [whiteInfo, blackInfo] = await Promise.all([white.read('matched'), black.read('matched')]);
+  assert.equal(whiteInfo.leader, 'general');
+  assert.equal(blackInfo.leader, 'dragonking');
+  white.socket.close();
+  black.socket.close();
+});
+
 test('draw offers can be declined or accepted without changing ELO', async (t) => {
   const url = await server(t);
   const { white, black, id } = await pair(url, join(), join());

@@ -1,5 +1,5 @@
 import { Match } from '../server/match.js';
-import { ALL, DECK_MAX, DECK_MIN, MASTER, MODES } from './rules.js';
+import { ALL, DECK_MAX, DECK_MIN, MASTER, MODES, LEADERS } from './rules.js';
 import { Online } from './online.js';
 import { initGamePush } from './gamepush.js';
 
@@ -14,7 +14,7 @@ function validHello(value) {
   return value && Array.isArray(value.deck) && value.deck.length >= DECK_MIN && value.deck.length <= DECK_MAX &&
     value.deck.every((type) => ALL.includes(type)) && Array.isArray(value.masters) &&
     value.masters.every((type) => value.deck.includes(type) && MASTER[type]) &&
-    MODES[value.mode] && typeof value.name === 'string';
+    LEADERS.includes(value.leader || 'king') && MODES[value.mode] && typeof value.name === 'string';
 }
 
 export class GamePushOnline extends Online {
@@ -36,8 +36,9 @@ export class GamePushOnline extends Online {
     this._cleaned = false;
   }
 
-  search(deck, masters, mode, queueOptions = null) {
+  search(deck, masters, mode, queueOptions = null, leader = 'king') {
     this.join = { deck: deck.slice(), masters: masters.slice(), mode };
+    if (leader !== 'king') this.join.leader = leader;
     this.queueOptions = queueOptions;
     this.started = Date.now();
     this.status = 'connecting';
@@ -108,6 +109,7 @@ export class GamePushOnline extends Online {
       deck: this.join.deck,
       masters: this.join.masters,
       mode: this.join.mode,
+      ...(this.join.leader ? { leader: this.join.leader } : {}),
       clanId: queue === 'clan' ? String(this.queueOptions?.clanId || '') : '',
       clanName: queue === 'clan' ? String(this.queueOptions?.clanName || '') : '',
     };
@@ -200,6 +202,7 @@ export class GamePushOnline extends Online {
       deck: details.deck.slice(),
       masters: details.masters.slice(),
       mode: details.mode,
+      leader: details.leader || 'king',
       peer: { playerId: id },
       send: (packet) => local ? this.receive(packet) : this.sendTo(id, { type: 'net', packet }),
     });

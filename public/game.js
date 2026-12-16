@@ -11,6 +11,9 @@ import {
   MAX_MANA,
   TYPES,
   MASTER,
+  LEADERS,
+  LEADER_RARITY,
+  isLeader,
   MODES,
   GRADES,
   GRADE_ORDER,
@@ -37,6 +40,8 @@ import { SoloEffects, CHALLENGERS } from './solo.js';
 import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
 import { DECK_PRESET_COUNT, normalizeDeckPresets } from './deck-presets.js';
+import { canStartTestMatch, toggleTestDeckPiece, toggleTestMastery } from './test-range.js';
+import { LEADER_DROP_CHANCE, normalizeLeaderInventory, equippedLeader, rollLeaderReward } from './leaders.js';
 import { Online, denied } from './online.js';
 import { GamePushOnline } from './gamepush-online.js';
 import { searchPanel, matchPanel, multiplayerModePanel } from './online-ui.js';
@@ -290,6 +295,8 @@ function saveElo(n) {
 let wins = loadWins();
 let elo = loadElo();
 const OWNED_KEY = 'cr_owned_v28',
+  LEADERS_KEY = 'cr_owned_leaders_v1',
+  EQUIPPED_LEADER_KEY = 'cr_equipped_leader_v1',
   TOK_KEY = 'cr_tokens_v28',
   CLAIM_KEY = 'cr_eloclaim_v28',
   CRYSTAL_KEY = 'cr_crystals_v1',
@@ -353,6 +360,32 @@ function saveOwned() {
   try {
     localStorage.setItem(OWNED_KEY, JSON.stringify([...owned]));
   } catch (e) {}
+}
+function loadLeaderInventory() {
+  try {
+    return normalizeLeaderInventory(JSON.parse(localStorage.getItem(LEADERS_KEY)));
+  } catch {
+    return normalizeLeaderInventory(null);
+  }
+}
+let ownedLeaders = loadLeaderInventory();
+function saveLeaderInventory() {
+  try {
+    localStorage.setItem(LEADERS_KEY, JSON.stringify(ownedLeaders));
+  } catch {}
+}
+function loadEquippedLeader() {
+  try {
+    return equippedLeader(localStorage.getItem(EQUIPPED_LEADER_KEY), ownedLeaders);
+  } catch {
+    return 'king';
+  }
+}
+let equippedLeaderId = loadEquippedLeader();
+function saveEquippedLeader() {
+  try {
+    localStorage.setItem(EQUIPPED_LEADER_KEY, equippedLeaderId);
+  } catch {}
 }
 function loadTokens() {
   try {
@@ -437,12 +470,9 @@ const isUnlocked = (t) => owned.has(t);
 function loadDeck() {
   try {
     const d = JSON.parse(localStorage.getItem(DECK_KEY));
-    if (Array.isArray(d)) {
-      const f = ALL.filter((t) => d.includes(t) && isUnlocked(t)).slice(0, DECK_MAX);
-      if (f.length >= DECK_MIN) return f;
-    }
+    if (Array.isArray(d)) return ALL.filter((t) => d.includes(t) && isUnlocked(t)).slice(0, DECK_MAX);
   } catch (e) {}
-  return ['pawn', 'knight', 'bishop', 'rook'];
+  return START.slice();
 }
 let deckPresetState = (() => {
   let stored = null;
@@ -594,21 +624,22 @@ function parseYandexOpponent(opponent) {
   const mode = MODES[start.mode] ? start.mode : 'standard',
     cols = mode === 'strategy' ? COLS * 2 : COLS,
     rows = mode === 'strategy' ? ROWS * 2 : ROWS;
-  const hand = Array.isArray(start.hand) && start.hand.length === 3 && start.hand.every((type) => deck.includes(type))
+  const hand = Array.isArray(start.hand) && start.hand.length === 3 && start.hand.every((type) => type === null || deck.includes(type))
     ? start.hand.slice()
     : null;
   if (!hand) return null;
   const masters = [...new Set(Array.isArray(start.masters) ? start.masters.filter((type) => deck.includes(type) && MASTER[type]) : [])];
+  const leader = LEADERS.includes(start.leader) ? start.leader : 'king';
   const actions = payloads
     .filter((payload) => payload.kind === 'play' && payload.version === 1 && Number.isFinite(payload.at) &&
       Number.isInteger(payload.c) && payload.c >= 0 && payload.c < cols &&
       Number.isInteger(payload.r) && payload.r >= 0 && payload.r < rows && deck.includes(payload.card) &&
       Array.isArray(payload.handBefore) && payload.handBefore.length === 3 && payload.handBefore.includes(payload.card) &&
-      Array.isArray(payload.handAfter) && payload.handAfter.length === 3 && payload.handAfter.every((type) => deck.includes(type)) &&
+      Array.isArray(payload.handAfter) && payload.handAfter.length === 3 && payload.handAfter.every((type) => type === null || deck.includes(type)) &&
       Number.isFinite(payload.manaBefore) && Number.isFinite(payload.manaAfter) &&
       Number.isInteger(payload.revBefore) && Number.isInteger(payload.revAfter))
     .sort((a, b) => a.at - b.at);
-  return { deck, hand, masters, mode, actions };
+  return { deck, hand, masters, leader, mode, actions };
 }
 function fitIcon(img, box) {
   const w = img.frame.width,
@@ -849,6 +880,8 @@ class Boot extends Phaser.Scene {
 }
 function goScene(s, key, data = {}) {
   if (s._leaving) return;
+  if (key === 'game' && data.testRange && !canStartTestMatch(data.testDeck, DECK_MIN, DECK_MAX)) return;
+  if (key === 'game' && !data.net && !data.yandexMatch && !data.testRange && playerDeck.length < DECK_MIN) return;
   setYandexGameplay(key === 'game');
   PAUSED = false;
   s._leaving = true;
@@ -1136,7 +1169,7 @@ class Lobby extends Phaser.Scene {
     else if (this.autoSearch) this.findGame();
   }
   openMultiplayerModes() {
-    if (this.modeMenu) return;
+    if (this.modeMenu || playerDeck.length < DECK_MIN) return;
     let menu;
     const close = () => {
       menu?.root.destroy();
@@ -1149,7 +1182,7 @@ class Lobby extends Phaser.Scene {
     this.modeMenu = menu;
   }
   findGame(useYandexSessions = false, queueOptions = null) {
-    if (this.net || this._leaving) return;
+    if (this.net || this._leaving || playerDeck.length < DECK_MIN) return;
     const isFourPlayer = queueOptions?.format === 'ffa4' || queueOptions?.format === 'teams4';
     const isYandexBuild = Boolean(window.YaGames || window.ysdk);
     const useGamePush = !isFourPlayer && !useYandexSessions && isYandexBuild &&
@@ -1188,7 +1221,7 @@ class Lobby extends Phaser.Scene {
           session.error = 'Асинхронный мультиплеер Yandex Games сейчас недоступен.';
         }
       });
-    } else session.search(playerDeck, playerDeck.filter(isMaster), selectedMode, queueOptions);
+    } else session.search(playerDeck, playerDeck.filter(isMaster), selectedMode, queueOptions, equippedLeaderId);
   }
   showSearch(session) {
     this.net = session;
@@ -1376,6 +1409,21 @@ class Lobby extends Phaser.Scene {
     g.fillStyle(0x1a2133, 1);
     g.fillCircle(x, y + 10 * s, 4 * s);
     this.content.add(g);
+  }
+  leaderCard(x, y, w, h, type, o = {}) {
+    const container = this.content,
+      selected = type === equippedLeaderId,
+      rarity = LEADER_RARITY[type] ?? 0,
+      bg = this.add.rectangle(x, y, w, h, 0x2b3040)
+        .setStrokeStyle(selected ? 5 : 3, selected ? 0xffd166 : rarity === 5 ? 0xffd166 : 0x59637a),
+      icon = this.add.image(x, y - h * 0.09, 'white_' + type),
+      title = this.add.text(x, y + h * 0.35, TYPES[type].name, {
+        fontFamily: 'Georgia, serif', fontSize: Math.max(12, Math.min(21, Math.floor(w * 0.11))) + 'px', color: '#f4f7fb',
+      }).setOrigin(0.5);
+    fitIcon(icon, Math.min(w * 0.5, h * 0.55));
+    container.add([bg, icon, title]);
+    if (o.plain) bg.disableInteractive();
+    return bg;
   }
   card(x, y, w, h, type, o = {}) {
     const c = this.content,
@@ -1779,7 +1827,7 @@ class Lobby extends Phaser.Scene {
     );
     add(
       this.add
-        .text(W / 2, 432, `Колода ${activeDeckIndex + 1} · ${playerDeck.length}/${DECK_MAX}`, {
+        .text(W / 2, 432, `Колода ${activeDeckIndex + 1} · ${playerDeck.length}/${DECK_MAX} · для старта нужно ${DECK_MIN}`, {
           fontFamily: 'Georgia, serif', fontSize: '24px', color: '#ffd166',
         })
         .setOrigin(0.5),
@@ -1790,6 +1838,8 @@ class Lobby extends Phaser.Scene {
     playerDeck.forEach((t, i) => {
       this.card(W / 2 + (i - (n - 1) / 2) * gap, 536, 92, 92, t, { plain: true });
     });
+    const canStartMatch = playerDeck.length >= DECK_MIN;
+    const startLabel = (label) => canStartMatch ? label : `Нужно ${DECK_MIN} фигуры`;
 
     makeButton(
       this,
@@ -1797,26 +1847,28 @@ class Lobby extends Phaser.Scene {
       621,
       250,
       64,
-      'Против ИИ',
+      startLabel('Против ИИ'),
       () => {
+        if (!canStartMatch) return;
         selectedChallenger = null;
         goScene(this, 'game');
       },
-      { fill: 0x273d61, stroke: 0x83abdc, size: '26px', parent: c },
+      { fill: canStartMatch ? 0x273d61 : 0x2a2f3d, stroke: canStartMatch ? 0x83abdc : 0x4a5265, size: '26px', parent: c },
     );
-    makeButton(this, W / 2 + 362, 621, 250, 64, 'Боссы', () => this.openChallengers(), {
-      fill: 0x742929,
-      hover: 0xa13e40,
-      stroke: 0xff7a7a,
+    makeButton(this, W / 2 + 362, 621, 250, 64, startLabel('Боссы'), () => this.openChallengers(), {
+      fill: canStartMatch ? 0x742929 : 0x2a2f3d,
+      hover: canStartMatch ? 0xa13e40 : 0x2a2f3d,
+      stroke: canStartMatch ? 0xff7a7a : 0x4a5265,
+      color: canStartMatch ? '#ffffff' : '#8b93a5',
       size: '26px',
       parent: c,
     });
-    makeButton(this, W / 2, 621, 410, 74, 'Мультиплеер', () => this.openMultiplayerModes(), {
-      fill: 0xf2b01e,
-      hover: 0xffc84a,
-      stroke: 0xffdc82,
+    makeButton(this, W / 2, 621, 410, 74, startLabel('Мультиплеер'), () => this.openMultiplayerModes(), {
+      fill: canStartMatch ? 0xf2b01e : 0x2a2f3d,
+      hover: canStartMatch ? 0xffc84a : 0x2a2f3d,
+      stroke: canStartMatch ? 0xffdc82 : 0x4a5265,
+      color: canStartMatch ? '#271909' : '#8b93a5',
       size: '32px',
-      color: '#271909',
       parent: c,
     });
     yandexLoadingReady();
@@ -2004,7 +2056,7 @@ class Lobby extends Phaser.Scene {
     reg(close.box, 104); reg(close.txt, 105);
   }
   openChallengers() {
-    if (this.modal) return;
+    if (this.modal || playerDeck.length < DECK_MIN) return;
     const L = [];
     this.modal = L;
     const reg = (o, d) => {
@@ -2117,7 +2169,7 @@ class Lobby extends Phaser.Scene {
     Object.keys(MODES).forEach((k, i) => {
       const m = MODES[k],
         x = W / 2 + (i % 2 ? 300 : -300),
-        y = 135 + Math.floor(i / 2) * 180,
+        y = 120 + Math.floor(i / 2) * 155,
         on = selectedMode === k;
       const card = reg(
         this.add
@@ -2149,9 +2201,109 @@ class Lobby extends Phaser.Scene {
         this.show('play');
       });
     });
-    const cb = makeButton(this, W / 2, 692, 260, 50, 'Закрыть', () => this.closeModal(), { size: '23px' });
+    const testBox = reg(
+      this.add.rectangle(W / 2, 590, 760, 82, 0x30234b).setStrokeStyle(4, 0xb58cff).setInteractive({ useHandCursor: true }),
+      101,
+    );
+    reg(this.add.text(W / 2 - 330, 575, 'Тестовый полигон', { fontFamily: 'Georgia, serif', fontSize: '26px', color: '#d8bdff' }).setOrigin(0, 0.5), 102);
+    reg(this.add.text(W / 2 - 330, 615, 'Собери колоду из любых фигур и проверь её в бою без наград.', { fontSize: '18px', color: '#e0d9ec' }).setOrigin(0, 0.5), 102);
+    testBox.on('pointerdown', () => {
+      SFX.play('select');
+      this.closeModal();
+      this.openTestRangeBuilder();
+    });
+    const cb = makeButton(this, W / 2, 700, 260, 48, 'Закрыть', () => this.closeModal(), { size: '23px' });
     reg(cb.box, 103);
     reg(cb.txt, 104);
+  }
+  openTestRangeBuilder(testDeck = [], testMasters = []) {
+    if (this.modal) return;
+    let deck = [...testDeck], masters = [...testMasters];
+    const L = [];
+    this.modal = L;
+    const reg = (object, depth = 100) => {
+      object.setDepth(depth);
+      L.push(object);
+      return object;
+    };
+    const refresh = () => {
+      this.closeModal();
+      this.openTestRangeBuilder(deck, masters);
+    };
+    reg(this.add.rectangle(W / 2, H / 2, 8000, 6000, 0x080a12, 0.96).setInteractive(), 100);
+    reg(this.add.rectangle(W / 2, H / 2, 1220, 720, 0x171e2c).setStrokeStyle(5, 0xb58cff), 101);
+    reg(magicText(this, W / 2, 34, 'Тестовый полигон', { fontSize: '38px' }).setOrigin(0.5), 102);
+    reg(this.add.text(W / 2, 77, 'Выбери 3–6 любых фигур. У выбранных можно отдельно включить мастерство.', {
+      fontFamily: 'Georgia, serif', fontSize: '19px', color: '#ddd3ee',
+    }).setOrigin(0.5), 102);
+    const valid = canStartTestMatch(deck, DECK_MIN, DECK_MAX);
+    reg(this.add.text(W / 2, 106, `Колода: ${deck.length}/${DECK_MAX} · бот использует стандартные фигуры · наград не будет`, {
+      fontSize: '17px', color: valid ? '#9be3b0' : '#ffd166',
+    }).setOrigin(0.5), 102);
+    ALL.forEach((type, index) => {
+      const col = index % 7, row = Math.floor(index / 7),
+        x = 124 + col * 172, y = 151 + row * 77,
+        selected = deck.includes(type),
+        canMaster = Boolean(MASTER[type]),
+        mastered = masters.includes(type);
+      const tile = reg(this.add.rectangle(x, y, 160, 68, selected ? 0x384363 : 0x252c39)
+        .setStrokeStyle(3, selected ? 0x8fd3ff : 0x59637a)
+        .setInteractive({ useHandCursor: true }), 103);
+      const icon = reg(this.add.image(x - 55, y - 1, 'white_' + spriteOf(type)), 104);
+      fitIcon(icon, 42);
+      reg(this.add.text(x - 30, y - 10, TYPES[type].name, {
+        fontFamily: 'Georgia, serif', fontSize: '16px', color: selected ? '#ffffff' : '#d4dae5',
+        wordWrap: { width: 105 },
+      }).setOrigin(0, 0.5), 104);
+      if (selected && canMaster) {
+        const masteryButton = reg(this.add.rectangle(x + 39, y + 20, 94, 20, mastered ? 0x653b85 : 0x303746)
+          .setStrokeStyle(1, mastered ? 0xd8a8ff : 0x657087)
+          .setInteractive({ useHandCursor: true }), 105);
+        reg(this.add.text(x + 39, y + 20, mastered ? '★ Мастерство' : 'Обычная', {
+          fontSize: '12px', color: mastered ? '#f0d9ff' : '#c3cada',
+        }).setOrigin(0.5), 106);
+        masteryButton.on('pointerdown', () => {
+          SFX.play('select');
+          masters = toggleTestMastery(deck, masters, type, canMaster);
+          refresh();
+        });
+      } else if (selected) {
+        reg(this.add.text(x + 38, y + 20, 'Выбрана', { fontSize: '12px', color: '#9be3b0' }).setOrigin(0.5), 104);
+      } else {
+        reg(this.add.text(x + 38, y + 20, canMaster ? 'Добавить · мастерство доступно' : 'Добавить', {
+          fontSize: '11px', color: '#aeb8ca',
+        }).setOrigin(0.5), 104);
+      }
+      tile.on('pointerdown', () => {
+        const result = toggleTestDeckPiece(deck, masters, type, DECK_MAX);
+        if (!result) {
+          SFX.play('deny');
+          return;
+        }
+        SFX.play('select');
+        deck = result.deck;
+        masters = result.masters;
+        refresh();
+      });
+    });
+    const back = makeButton(this, W / 2 - 260, 660, 300, 56, 'Назад к режимам', () => {
+      this.closeModal();
+      this.openModes();
+    }, { fill: 0x303746, stroke: 0x69758b, size: '21px' });
+    reg(back.box, 107); reg(back.txt, 108);
+    const start = makeButton(this, W / 2 + 260, 660, 390, 56,
+      valid ? 'Начать тестовый матч' : `Нужно выбрать ${DECK_MIN} фигуры`, () => {
+        if (!canStartTestMatch(deck, DECK_MIN, DECK_MAX)) return;
+        this.closeModal();
+        goScene(this, 'game', { testRange: true, testDeck: [...deck], testMasters: [...masters] });
+      }, {
+        fill: valid ? 0x553b76 : 0x292f3c,
+        hover: valid ? 0x73509d : 0x292f3c,
+        stroke: valid ? 0xd0a1ff : 0x50596b,
+        color: valid ? '#ffffff' : '#929bab',
+        size: '22px',
+      });
+    reg(start.box, 107); reg(start.txt, 108);
   }
   openPieceInfo(type) {
     if (this.modal) return;
@@ -2355,8 +2507,8 @@ class Lobby extends Phaser.Scene {
       stroke = 0x4a5265;
     if (!have) label = 'Закрыта';
     else if (inDeck) {
-      can = playerDeck.length > DECK_MIN;
-      label = can ? 'Убрать из колоды' : 'Минимум ' + DECK_MIN;
+      can = true;
+      label = 'Убрать из колоды';
       if (can) {
         fill = 0x7a2f3a;
         stroke = 0xff8a8a;
@@ -2397,7 +2549,7 @@ class Lobby extends Phaser.Scene {
       );
     reg(eb.box, 103);
     reg(eb.txt, 104);
-    const sellable = canSellPiece(type, owned, playerDeck, DECK_MIN, START),
+    const sellable = canSellPiece(type, owned, playerDeck, 0, START),
       sellValue = pieceSellValue(c.rarity),
       sellLabel = !have ? 'Недоступна' : START.includes(type) ? 'Стартовая' : sellable ? `Продать · ${sellValue} жет.` : 'Нужна карта',
       sb = makeButton(
@@ -3254,7 +3406,9 @@ class Lobby extends Phaser.Scene {
     if (this.reveal) {
       const rv = this.reveal;
       const rewards = rv.rewards || [rv];
-      const rewardText = (reward) => reward.isNew
+      const rewardText = (reward) => reward.kind === 'leader'
+        ? 'НОВЫЙ ГЛАВАРЬ!'
+        : reward.isNew
         ? 'НОВАЯ ФИГУРА!'
         : reward.master
           ? 'МАСТЕРСТВО!'
@@ -3284,9 +3438,10 @@ class Lobby extends Phaser.Scene {
         const x = doubled ? (index === 0 ? -108 : 108) : 0;
         const w = doubled ? 192 : 220;
         const h = doubled ? 220 : 260;
-        this.card(x, 0, w, h, reward.type, { plain: true });
+        if (reward.kind === 'leader') this.leaderCard(x, 0, w, h, reward.type, { plain: true });
+        else this.card(x, 0, w, h, reward.type, { plain: true });
         if (doubled) {
-          const rarity = TYPES[reward.type].rarity || 0;
+          const rarity = reward.kind === 'leader' ? LEADER_RARITY[reward.type] : TYPES[reward.type].rarity || 0;
           rc.add(this.add.text(x, 126, RARITY_NAMES[rarity], {
             fontFamily: 'Georgia, serif', fontSize: '16px', color: RARITY_CSS[rarity],
           }).setOrigin(0.5));
@@ -3298,7 +3453,7 @@ class Lobby extends Phaser.Scene {
       this.content = prev;
       add(rc);
       if (single) {
-        const rarity = TYPES[single.type].rarity || 0;
+        const rarity = single.kind === 'leader' ? LEADER_RARITY[single.type] : TYPES[single.type].rarity || 0;
         add(
           this.add
             .text(rx, ry + 152, RARITY_NAMES[rarity], {
@@ -3353,7 +3508,7 @@ class Lobby extends Phaser.Scene {
               LOSS_TOK_MIN +
               '–' +
               LOSS_TOK_MAX +
-              ' за поражение. Новая фигура даётся и за каждые 100 ELO.\nДля мастерства нужно 2–4 повтора: чем выше редкость, тем меньше.\nШанс получить 2 карточки из ящика: 25%. Шансы фигур: ' +
+              ' за поражение. Новая фигура даётся и за каждые 100 ELO.\nДля мастерства нужно 2–4 повтора: чем выше редкость, тем меньше.\nШанс получить 2 карточки из ящика: 25%. Главарь выпадает с шансом ' + Math.round(LEADER_DROP_CHANCE * 100) + '% за карту ящика; все главари, кроме Короля, — гроссмейстерской редкости. Шансы фигур: ' +
               ch,
             { fontSize: '19px', color: '#d5dbe6', align: 'center', lineSpacing: 4, wordWrap: { width: 1150 } },
           )
@@ -3630,12 +3785,7 @@ class Lobby extends Phaser.Scene {
       owned.delete(victim);
       lost = victim;
     }
-    playerDeck = playerDeck.filter((t) => owned.has(t));
-    for (const t of START) {
-      if (playerDeck.length >= DECK_MIN) break;
-      if (!playerDeck.includes(t) && owned.has(t)) playerDeck.push(t);
-    }
-    playerDeck = ALL.filter((t) => playerDeck.includes(t));
+    playerDeck = ALL.filter((t) => playerDeck.includes(t) && owned.has(t));
     saveOwned();
     saveTokens();
     saveDeck(playerDeck);
@@ -3747,8 +3897,16 @@ class Lobby extends Phaser.Scene {
     const rewardCount = rollCrateCardCount();
     const rewards = [];
     let masteryChanged = false,
+      leadersChanged = false,
       tokenBonus = 0;
     for (let i = 0; i < rewardCount; i++) {
+      const leaderReward = rollLeaderReward(ownedLeaders);
+      if (leaderReward) {
+        ownedLeaders = normalizeLeaderInventory([...ownedLeaders, leaderReward]);
+        leadersChanged = true;
+        rewards.push({ kind: 'leader', type: leaderReward, isNew: true, master: false, maxed: false, dup: 0 });
+        continue;
+      }
       const type = weightedPick(ALL),
         isNew = !owned.has(type),
         reward = { type, isNew, master: false, maxed: false, dup: 0 };
@@ -3771,6 +3929,7 @@ class Lobby extends Phaser.Scene {
       rewards.push(reward);
     }
     saveOwned();
+    if (leadersChanged) saveLeaderInventory();
     if (masteryChanged) saveMastery();
     if (tokenBonus) {
       tokens += tokenBonus;
@@ -3899,7 +4058,7 @@ class Lobby extends Phaser.Scene {
     } else this.thumb = null;
   }
   sellPiece(type) {
-    if (!canSellPiece(type, owned, playerDeck, DECK_MIN, START)) {
+    if (!canSellPiece(type, owned, playerDeck, 0, START)) {
       SFX.play('deny');
       return;
     }
@@ -3921,6 +4080,48 @@ class Lobby extends Phaser.Scene {
     SFX.play('reveal');
     this.show('inv');
   }
+  openLeaderSelection() {
+    if (this.modal) return;
+    const L = [];
+    this.modal = L;
+    const reg = (object, depth = 100) => {
+      object.setDepth(depth);
+      L.push(object);
+      return object;
+    };
+    reg(this.add.rectangle(W / 2, H / 2, 8000, 6000, 0x05070c, 0.88).setInteractive(), 100);
+    reg(magicText(this, W / 2, 58, 'Выбрать главаря', { fontSize: '40px' }).setOrigin(0.5), 101);
+    reg(this.add.text(W / 2, 105, 'Главарь появляется после разрушения вашей башни и заменяет стандартного Короля.', {
+      fontFamily: 'Georgia, serif', fontSize: '19px', color: '#d5dbe6',
+    }).setOrigin(0.5), 101);
+    ownedLeaders.forEach((type, index) => {
+      const y = 174 + index * 112,
+        selected = type === equippedLeaderId,
+        box = reg(this.add.rectangle(W / 2, y, 790, 94, selected ? 0x39334b : 0x1b2232)
+          .setStrokeStyle(3, selected ? 0xffd166 : LEADER_RARITY[type] === 5 ? 0xffd166 : 0x59637a)
+          .setInteractive({ useHandCursor: true }), 102),
+        icon = reg(this.add.image(W / 2 - 330, y, 'white_' + type), 103);
+      fitIcon(icon, 66);
+      reg(this.add.text(W / 2 - 275, y - 18, TYPES[type].name, {
+        fontFamily: 'Georgia, serif', fontSize: '23px', color: '#f4f7fb',
+      }).setOrigin(0, 0.5), 103);
+      reg(this.add.text(W / 2 - 275, y + 20, TYPES[type].desc, {
+        fontFamily: 'Georgia, serif', fontSize: '15px', color: '#c7ced9', wordWrap: { width: 500 },
+      }).setOrigin(0, 0.5), 103);
+      reg(this.add.text(W / 2 + 335, y, selected ? 'Выбран' : 'Выбрать', {
+        fontSize: '17px', color: selected ? '#ffd166' : '#9be3b0',
+      }).setOrigin(0.5), 103);
+      box.on('pointerdown', () => {
+        equippedLeaderId = type;
+        saveEquippedLeader();
+        SFX.play('select');
+        this.closeModal();
+        this.show('inv');
+      });
+    });
+    const close = makeButton(this, W / 2, 680, 260, 50, 'Закрыть', () => this.closeModal(), { size: '22px' });
+    reg(close.box, 104); reg(close.txt, 105);
+  }
   buildInv() {
     const c = this.content,
       add = (o) => {
@@ -3929,16 +4130,22 @@ class Lobby extends Phaser.Scene {
       };
     add(magicText(this, W / 2, 32, 'Инвентарь', { fontSize: '42px' }).setOrigin(0.5));
     add(
-      this.add.text(36, 72, `Колода ${activeDeckIndex + 1}  ${playerDeck.length}/${DECK_MAX}  (минимум ${DECK_MIN})`, {
+      this.add.text(36, 72, `Колода ${activeDeckIndex + 1}  ${playerDeck.length}/${DECK_MAX}  (для матча нужно ${DECK_MIN})`, {
         fontFamily: 'Georgia, serif',
         fontSize: '24px',
         color: '#ffd166',
       }),
     );
     this.buildDeckSelector(116, c);
+    add(this.add.text(W / 2 - 176, 165, 'Главарь', { fontFamily: 'Georgia, serif', fontSize: '18px', color: '#d8bdff' }).setOrigin(1, 0.5));
+    const activeLeaderCard = this.leaderCard(W / 2, 165, 248, 68, equippedLeaderId);
+    activeLeaderCard.setInteractive({ useHandCursor: true }).on('pointerdown', () => this.openLeaderSelection());
+    add(this.add.text(W / 2 + 142, 165, LEADER_RARITY[equippedLeaderId] === 5 ? 'Гроссмейстерская редкость' : 'Стандартный', {
+      fontSize: '15px', color: LEADER_RARITY[equippedLeaderId] === 5 ? '#ffd166' : '#9aa4b5',
+    }).setOrigin(0, 0.5));
     for (let i = 0; i < DECK_MAX; i++) {
       const x = W / 2 + (i - (DECK_MAX - 1) / 2) * 150,
-        y = 208;
+        y = 258;
       if (playerDeck[i]) this.card(x, y, 136, 140, playerDeck[i], { focus: this.focus === playerDeck[i] });
       else {
         add(this.add.rectangle(x, y, 136, 140, 0x1a2133).setStrokeStyle(3, 0x3b4666));
@@ -3948,15 +4155,15 @@ class Lobby extends Phaser.Scene {
     add(
       this.add.text(
         36,
-        286,
-        'Коллекция: ' + owned.size + ' из ' + ALL.length + '  (потяните вниз-вверх, чтобы листать)',
+        336,
+        'Коллекция: ' + owned.size + ' из ' + ALL.length + '  ·  Главари: ' + ownedLeaders.length + '  (потяните вниз-вверх, чтобы листать)',
         { fontFamily: 'Georgia, serif', fontSize: '22px', color: '#ffd166' },
       ),
     );
     const VX = 20,
-      VY = 316,
+      VY = 358,
       VW = W - 40,
-      VH = 240;
+      VH = 198;
     this.view = { x: VX, y: VY, w: VW, h: VH };
     const sc = this.add.container(0, 0);
     add(sc);
@@ -4066,14 +4273,14 @@ class Lobby extends Phaser.Scene {
         parent: c,
       });
     } else if (inDeck) {
-      const can = playerDeck.length > DECK_MIN;
+      const can = true;
       makeButton(
         this,
         px + 470,
         py,
         260,
         60,
-        can ? 'Убрать из колоды' : 'Минимум ' + DECK_MIN + ' карты',
+        'Убрать из колоды',
         () => {
           if (!can) return;
           playerDeck = playerDeck.filter((x) => x !== t);
@@ -4123,6 +4330,9 @@ class Main extends SoloEffects {
   }
   init(data) {
     this.net = data?.net ?? null;
+    this.testRange = Boolean(data?.testRange);
+    this.testDeck = this.testRange && canStartTestMatch(data?.testDeck, DECK_MIN, DECK_MAX) ? [...data.testDeck] : [];
+    this.testMasters = this.testRange ? [...new Set(data?.testMasters || [])].filter((type) => this.testDeck.includes(type) && MASTER[type]) : [];
     this.yandexMatch = data?.yandexMatch ?? null;
     this.yandexOpponent = parseYandexOpponent(this.yandexMatch?.opponent);
     this.yandexActionIndex = 0;
@@ -4135,13 +4345,14 @@ class Main extends SoloEffects {
     this.confirming = false;
     this.panel = null;
     this.challenger =
-      !this.net && selectedChallenger ? CHALLENGERS.find((c) => c.id === selectedChallenger) : null;
-    this.mode = this.net ? this.net.info.mode : this.yandexOpponent?.mode ?? (this.challenger ? 'standard' : selectedMode);
+      !this.net && !this.testRange && selectedChallenger ? CHALLENGERS.find((c) => c.id === selectedChallenger) : null;
+    this.mode = this.testRange ? 'standard' : this.net ? this.net.info.mode : this.yandexOpponent?.mode ?? (this.challenger ? 'standard' : selectedMode);
     this.boardConfig = this.mode === 'strategy'
       ? { cols: COLS * 2, rows: ROWS * 2, bx: W / 2 - COLS * CELL, by: H / 2 - ROWS * CELL, cell: CELL }
       : { cols: COLS, rows: ROWS, bx: BX, by: BY, cell: CELL };
     this.strategyZoom = this.mode === 'strategy' ? 0.5 : 1;
-    this.masters = this.net ? this.net.info.masters : playerDeck.filter(isMaster);
+    this.masters = this.net ? this.net.info.masters : this.testRange ? this.testMasters : playerDeck.filter(isMaster);
+    this.leader = this.net?.info?.leader || equippedLeaderId;
     this.selected = -1;
     this.lastFrame = null;
     this.momentum = 0;
@@ -4157,15 +4368,16 @@ class Main extends SoloEffects {
     this.aiDrawClock = Phaser.Math.Between(18000, 52000);
     this.battle = null;
     if (!this.net) {
-      const easy = this.challenger ? 0 : Phaser.Math.Clamp((900 - elo) / 600, 0, 1);
+      const easy = this.challenger || this.testRange ? 0 : Phaser.Math.Clamp((900 - elo) / 600, 0, 1);
       this.aiThink = 1500;
       this.chThink = this.challenger ? this.challenger.think || 1 : 1 + 0.4 * easy;
       this.battle = new Battle({
         mode: this.mode,
-        white: { deck: playerDeck, masters: this.masters, mana: Math.round(easy) },
+        white: { deck: this.testRange ? this.testDeck : playerDeck, masters: this.masters, leader: this.leader, mana: Math.round(easy) },
         black: {
-          deck: this.yandexOpponent?.deck ?? this.challenger?.deck ?? buildAIDeck(easy > 0.5),
+          deck: this.testRange ? START.slice() : this.yandexOpponent?.deck ?? this.challenger?.deck ?? buildAIDeck(easy > 0.5),
           masters: this.yandexOpponent?.masters ?? [],
+          leader: this.yandexOpponent?.leader ?? 'king',
           energy: this.challenger?.energy ?? 1 - 0.2 * easy,
         },
       });
@@ -4184,7 +4396,7 @@ class Main extends SoloEffects {
       const player = this.battle.players.white;
       commitYandexMultiplayerEvent({
         kind: 'start', version: 1, deck: playerDeck.slice(), masters: this.masters.slice(),
-        mode: this.mode, hand: player.hand.slice(),
+        mode: this.mode, leader: this.leader, hand: player.hand.slice(),
       });
     }
     if (this.challenger) {
@@ -4371,10 +4583,10 @@ class Main extends SoloEffects {
       strokeThickness: 6,
     }).setOrigin(0.5).setScale(this.uiScale());
     this.add
-      .text(this.uiX(W / 2 + 150), this.uiY(20), 'Режим: ' + MODES[this.mode].name, {
+      .text(this.uiX(W / 2 + 150), this.uiY(20), 'Режим: ' + (this.testRange ? 'Тестовый полигон' : MODES[this.mode].name), {
         fontFamily: 'Georgia, serif',
         fontSize: '18px',
-        color: MODES[this.mode].color,
+        color: this.testRange ? '#d8bdff' : MODES[this.mode].color,
         stroke: '#000',
         strokeThickness: 4,
       })
@@ -4389,7 +4601,7 @@ class Main extends SoloEffects {
       })
       .setOrigin(1, 0)
       .setScale(this.uiScale());
-    this.add.text(this.uiX(14), this.uiY(this.challenger ? 210 : 64), 'ELO: ' + elo, {
+    if (!this.testRange) this.add.text(this.uiX(14), this.uiY(this.challenger ? 210 : 64), 'ELO: ' + elo, {
       fontFamily: 'Georgia, serif',
       fontSize: '24px',
       color: '#8fd3ff',
@@ -4498,6 +4710,7 @@ class Main extends SoloEffects {
       icon.setScale(scale);
       label.setScale(scale);
       card.on('pointerdown', () => {
+        if (!this.lastFrame?.hand?.[i]) return;
         if (!this.over && !this.panel) {
           SFX.play('select');
           this.selected = i;
@@ -4684,10 +4897,20 @@ class Main extends SoloEffects {
 
   refresh() {
     if (!this.lastFrame) return;
-    const { hand, mana, cooldowns = {}, time = 0 } = this.lastFrame;
+    const { hand, mana, cooldowns = {}, drawAt = [], time = 0 } = this.lastFrame;
     this.cards.forEach((z, i) => {
-      const type = hand[i],
-        cfg = cardConfig(type, this.masters.includes(type)),
+      const type = hand[i];
+      if (!type) {
+        if (this.selected === i) this.selected = -1;
+        const wait = Math.max(0, (drawAt[i] || time + 1000) - time),
+          seconds = Math.max(1, Math.ceil(wait / 1000));
+        z.card.setFillStyle(0x252b36).setStrokeStyle(3, 0x59637a).setAlpha(0.78);
+        z.icon.setVisible(false);
+        z.label.setText(`Новая через ${seconds}с`).setFontSize('15px').setColor('#9aa4b5').setAlpha(1);
+        if (z.parts && z.cur !== z.baseY) this.moveCard(z, z.baseY);
+        return;
+      }
+      const cfg = cardConfig(type, this.masters.includes(type)),
         remaining = Math.max(0, (cooldowns[type] || 0) - time),
         ok = this.mode === 'strategy' ? remaining === 0 : mana >= cfg.cost,
         sel = this.selected === i;
@@ -4707,7 +4930,7 @@ class Main extends SoloEffects {
         ? `${cfg.name} • ${(remaining / 1000).toFixed(1)}с`
         : cfg.name + ' • ' + cfg.cost);
       z.label.setFontSize(blind ? '36px' : Math.min(20, Math.floor(330 / (cfg.name.length + 4))));
-      z.label.setAlpha(ok ? 1 : 0.55);
+      z.label.setColor('#e8ecf3').setAlpha(ok ? 1 : 0.55);
     });
   }
   showRating(rm, x, y) {
@@ -5021,6 +5244,10 @@ class Main extends SoloEffects {
     if (this.over) return;
     this.closeDrawOffer();
     this.over = true;
+    if (this.testRange) {
+      goScene(this, 'lobby');
+      return;
+    }
     setYandexGameplay(false);
     const draw = result.reason === 'draw';
     const myTeam = this.mySide === 'nw' || this.mySide === 'se' ? 'sun' : this.mySide === 'ne' || this.mySide === 'sw' ? 'moon' : null;

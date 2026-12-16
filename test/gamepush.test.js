@@ -18,24 +18,26 @@ test('GamePush host starts an authoritative Match and sends frames through the r
   const sent = [];
   const host = new GamePushOnline();
   host.localId = 'host-player';
-  host.join = { deck: ['pawn', 'peasant', 'rook'], masters: [], mode: 'standard' };
+  host.join = { deck: ['pawn', 'peasant', 'rook'], masters: [], mode: 'standard', leader: 'emperor' };
   host.gp = {
     multiplayer: {
       isHost: true,
       sendMessage: (...args) => sent.push(args),
     },
   };
-  host.handshakes.set('host-player', greeting('host-player', 'Host'));
-  host.handshakes.set('peer-player', greeting('peer-player', 'Peer'));
+  host.handshakes.set('host-player', { ...greeting('host-player', 'Host'), leader: 'emperor' });
+  host.handshakes.set('peer-player', { ...greeting('peer-player', 'Peer'), leader: 'dragonking' });
 
   host.maybeStartMatch();
 
   assert.ok(host.match);
   assert.equal(host.info.type, 'matched');
   assert.equal(host.info.side, 'white');
+  assert.equal(host.info.leader, 'emperor');
   assert.equal(host.status, 'matched');
   assert.ok(sent.some(([event, payload, target]) =>
-    event === 'slashmate-match' && payload.type === 'net' && payload.packet.type === 'matched' && target === 'peer-player'));
+    event === 'slashmate-match' && payload.type === 'net' && payload.packet.type === 'matched' &&
+    payload.packet.leader === 'dragonking' && target === 'peer-player'));
   assert.ok(sent.some(([event, payload]) =>
     event === 'slashmate-match' && payload.type === 'net' && payload.packet.type === 'state'));
   host.disconnect();
