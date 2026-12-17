@@ -22,6 +22,38 @@ const other = (side) => (side === 'white' ? 'black' : 'white');
 const mirrorY = (y) => BY * 2 + BH - y;
 const cellX = (c) => BX + (c + 0.5) * CELL;
 const cellY = (r) => BY + (r + 0.5) * CELL;
+// Placement hints share these rules with Battle.play so the phone UI never
+// highlights a cell the authoritative model would reject.
+const inDeploymentZone = (format, side, cols, rows, c, r) => {
+  if (format !== 'ffa4' && format !== 'teams4') return side === 'white' ? r >= rows / 2 : r < rows / 2;
+  return (
+    (side === 'nw' && c < cols / 2 && r < rows / 2) ||
+    (side === 'ne' && c >= cols / 2 && r < rows / 2) ||
+    (side === 'se' && c >= cols / 2 && r >= rows / 2) ||
+    (side === 'sw' && c < cols / 2 && r >= rows / 2)
+  );
+};
+const cellAt = (px, py, board) => {
+  if (!board || !Number.isFinite(px) || !Number.isFinite(py)) return null;
+  const c = Math.floor((px - board.bx) / board.cell),
+    r = Math.floor((py - board.by) / board.cell);
+  if (c < 0 || c >= board.cols || r < 0 || r >= board.rows) return null;
+  return { c, r };
+};
+const cellBlocked = (units, c, r) => {
+  const x = cellX(c),
+    y = cellY(r);
+  return (units || []).some((u) => u && !u.dead && Math.abs(u.x - x) < CELL * 0.45 && Math.abs(u.y - y) < CELL * 0.45);
+};
+const placementBlocked = (units, c, r, type, cols = COLS) => {
+  const cfg = TYPES[type];
+  if (!cfg || cfg.squad || cfg.spell) return false;
+  if (type === 'wall') {
+    const left = Math.min(c, cols - 2);
+    return cellBlocked(units, left, r) || cellBlocked(units, left + 1, r);
+  }
+  return cellBlocked(units, c, r);
+};
 const TYPES = {
   peasant: {
     name: 'Крестьянин',
@@ -1055,5 +1087,9 @@ export {
   mirrorY,
   cellX,
   cellY,
+  inDeploymentZone,
+  cellAt,
+  cellBlocked,
+  placementBlocked,
   payout,
 };
