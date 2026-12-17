@@ -24,6 +24,7 @@ import {
   other,
   LEADERS,
   isLeader,
+  inDeploymentZone,
 } from './rules.js';
 import { Unit } from './unit.js';
 import { Score } from './score.js';
@@ -246,12 +247,7 @@ export class Battle {
     };
   }
   deploymentZone(side, c, r) {
-    if (this.format !== 'ffa4' && this.format !== 'teams4')
-      return side === 'white' ? r >= this.rows / 2 : r < this.rows / 2;
-    return (side === 'nw' && c < this.cols / 2 && r < this.rows / 2) ||
-      (side === 'ne' && c >= this.cols / 2 && r < this.rows / 2) ||
-      (side === 'se' && c >= this.cols / 2 && r >= this.rows / 2) ||
-      (side === 'sw' && c < this.cols / 2 && r >= this.rows / 2);
+    return inDeploymentZone(this.format, side, this.cols, this.rows, c, r);
   }
   delay(ms, fn) {
     this.tasks.push({ at: this.now + ms, fn });

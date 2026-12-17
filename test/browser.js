@@ -61,15 +61,46 @@ async function client(mobile, gameUrl = url) {
   data.screenshot = async (name) => {
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
   };
+  // Hand slots can be empty (null) between draws: pick the cheapest live card.
+  const cheapest = (hand) => {
+    const live = hand.map((card, index) => ({ card, index })).filter(({ card }) => card && TYPES[card]);
+    assert.ok(live.length, 'hand must contain a playable card');
+    return live.reduce((a, b) => (TYPES[a.card].cost <= TYPES[b.card].cost ? a : b));
+  };
   data.play = async (c, r) => {
     const { hand, rev } = data.state;
-    const card = hand.reduce((a, b) => (TYPES[a].cost <= TYPES[b].cost ? a : b));
+    const pick = cheapest(hand),
+      card = pick.card;
     await until(() => data.state.mana >= TYPES[card].cost, 'energy');
     await delay(160);
-    await data.click(440 + hand.indexOf(card) * 200, 690);
+    await data.click(440 + pick.index * 200, 690);
     await delay(120);
     await data.click(cellX(c), cellY(r));
     await until(() => data.state.rev === rev + 1, 'play ' + card);
+    return card;
+  };
+  // Press the card, drag it onto the target cell and release: the phone flow.
+  data.drag = async (c, r) => {
+    const { hand, rev } = data.state;
+    const pick = cheapest(hand),
+      card = pick.card;
+    await until(() => data.state.mana >= TYPES[card].cost, 'drag energy');
+    await delay(160);
+    const map = (x, y) => {
+      const scale = Math.min(viewport.width / 1280, viewport.height / 760);
+      return [viewport.width / 2 + (x - 640) * scale, viewport.height / 2 + (y - 380) * scale];
+    };
+    const [sx, sy] = map(440 + pick.index * 200, 690),
+      [tx, ty] = map(cellX(c), cellY(r));
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await delay(100);
+    await data.screenshot('drag-selected');
+    await page.mouse.move(tx, ty, { steps: 14 });
+    await delay(140);
+    await data.screenshot('drag-preview');
+    await page.mouse.up();
+    await until(() => data.state.rev === rev + 1, 'drag play ' + card);
     return card;
   };
   await page.goto(gameUrl);
@@ -84,17 +115,27 @@ async function client(mobile, gameUrl = url) {
 
 try {
   const [a, b] = await Promise.all([client(false, new URL('/SlashMate.html', url).href), client(true)]);
+  // The season promo can cover the lobby right after boot: wait it out, pin the
+  // play tab, open the multiplayer dialog and pick the duel format.
+  await delay(3500);
+  const queueUp = async (c) => {
+    await c.click(320, 716);
+    await delay(200);
+    await c.click(640, 621);
+    await delay(200);
+    await c.click(420, 335);
+  };
   await a.screenshot('home');
-  await a.click(640, 621);
+  await queueUp(a);
   await until(() => a.queued, 'queue');
   await a.screenshot('queue');
   await a.click(640, 556);
   await until(() => a.closed === 1, 'cancel');
   a.queued = null;
   console.log('OK: search & cancel');
-  await a.click(640, 621);
+  await queueUp(a);
   await until(() => a.queued, 'rejoin');
-  await b.click(640, 621);
+  await queueUp(b);
   await until(() => a.state?.phase === 'countdown' && b.state?.phase === 'countdown', 'countdown');
   assert.equal(a.matched.id, b.matched.id);
   assert.notEqual(a.matched.side, b.matched.side);
@@ -116,6 +157,9 @@ try {
   console.log('OK: two plays, equal world coordinates, HP and energy', cards);
   await a.screenshot('board');
   await b.screenshot('mobile');
+  const dragged = await b.drag(8, 8);
+  console.log('OK: mobile press-drag-release places a card', dragged);
+  await b.screenshot('after-drag');
 
   const before = b.matched,
     hand = b.state.hand;

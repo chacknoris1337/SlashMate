@@ -10,6 +10,9 @@ import {
   CELL,
   MAX_MANA,
   TYPES,
+  cellAt,
+  inDeploymentZone,
+  placementBlocked,
   MASTER,
   LEADERS,
   LEADER_RARITY,
@@ -111,6 +114,12 @@ import {
   rollPassWinXp,
 } from './economy.js';
 
+// Short vibration where the platform supports it (Android); a no-op elsewhere.
+const haptic = (ms) => {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.vibrate) navigator.vibrate(ms);
+  } catch {}
+};
 const softSeen = {};
 function softErr(e) {
   const k = String(e && e.message);
@@ -662,11 +671,12 @@ function fitIcon(img, box) {
     sc = box / Math.max(w, h);
   img.setDisplaySize(w * sc, h * sc);
 }
-function addMute(s, x, y) {
+function addMute(s, x, y, hitPad) {
   const b = makeButton(s, x, y, 150, 40, SFX.isMuted() ? 'Звук: выкл' : 'Звук: вкл', () => {}, {
     size: '18px',
     fill: 0x2a3144,
     stroke: 0x59637a,
+    hitPad,
   });
   b.box.removeAllListeners('pointerdown');
   b.box.on('pointerdown', () => {
@@ -678,11 +688,12 @@ function addMute(s, x, y) {
   b.txt.setDepth(81);
   return b;
 }
-function addSettings(s, x, y) {
+function addSettings(s, x, y, hitPad) {
   const b = makeButton(s, x, y, 150, 40, 'Настройки', () => openSettings(s), {
     size: '18px',
     fill: 0x2a3144,
     stroke: 0x59637a,
+    hitPad,
   });
   b.box.setDepth(80);
   b.txt.setDepth(81);
@@ -840,12 +851,13 @@ function openSettings(s) {
 function canFullscreen() {
   return !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 }
-function addFs(s, x, y) {
+function addFs(s, x, y, hitPad) {
   if (!canFullscreen()) return null;
   const b = makeButton(s, x, y, 150, 40, s.scale.isFullscreen ? 'Окно' : 'Во весь экран', () => {}, {
     size: '18px',
     fill: 0x2a3144,
     stroke: 0x59637a,
+    hitPad,
   });
   b.box.removeAllListeners('pointerdown');
   b.box.on('pointerdown', () => {
@@ -1165,15 +1177,45 @@ function bgVariant(s, v, pal) {
   }
 }
 
+// Notch/rounded-corner insets in CSS px, read from the hidden #safe-probe so
+// edge UI never lands under a phone cutout. Zero on desktop and on screens
+// where the letterbox bars already clear the cutout.
+const SAFE = (() => {
+  try {
+    const cs = getComputedStyle(document.getElementById('safe-probe'));
+    const v = (name) => parseFloat(cs.getPropertyValue(name)) || 0;
+    return { l: v('padding-left'), r: v('padding-right'), t: v('padding-top'), b: v('padding-bottom') };
+  } catch {
+    return { l: 0, r: 0, t: 0, b: 0 };
+  }
+})();
+// Shared fit for the normal and strategy cameras: fit the design space inside
+// the safe rect and centre on that rect, so side notches never clip the HUD.
+function camFit(s) {
+  const w = s.scale.width,
+    h = s.scale.height,
+    dpr = w / Math.max(1, window.innerWidth),
+    sl = SAFE.l * dpr,
+    sr = SAFE.r * dpr,
+    st = SAFE.t * dpr,
+    sb = SAFE.b * dpr;
+  const zoom = Math.min((w - sl - sr) / W, (h - st - sb) / H) * (s.strategyZoom || 1);
+  return {
+    zoom,
+    cx: W / 2 - (sl - sr) / (2 * zoom),
+    cy: H / 2 + (s.mode === 'strategy' ? 85 : 0) - (st - sb) / (2 * zoom),
+  };
+}
 function fitCam(s) {
   const cam = s.cameras.main;
   cam.fadeIn(350, 10, 13, 24);
   const apply = () => {
     const w = s.scale.width,
-      h = s.scale.height;
+      h = s.scale.height,
+      fit = camFit(s);
     cam.setSize(w, h);
-    cam.setZoom(Math.min(w / W, h / H) * (s.strategyZoom || 1));
-    cam.centerOn(W / 2, H / 2 + (s.mode === 'strategy' ? 85 : 0));
+    cam.setZoom(fit.zoom);
+    cam.centerOn(fit.cx, fit.cy);
   };
   apply();
   s.scale.on('resize', apply);
@@ -1244,9 +1286,9 @@ class Lobby extends Phaser.Scene {
     animBg(this, false);
     this.content = this.add.container(0, 0);
     this.buildNav();
-    addMute(this, W - 90, 26);
-    addFs(this, W - 90, 74);
-    addSettings(this, W - 90, canFullscreen() ? 122 : 74);
+    addMute(this, W - 90, 26, { top: 6, bottom: 2, x: 8 });
+    addFs(this, W - 90, 74, { top: 2, bottom: 2, x: 8 });
+    addSettings(this, W - 90, canFullscreen() ? 122 : 74, { top: 2, bottom: 4, x: 8 });
     this.input.on('pointerdown', (p) => {
       const scrollable = this.tab === 'inv' || this.tab === 'news' || this.tab === 'achievements' || (this.tab === 'shop' && this.shopMode === 'book');
       if (!scrollable || !this.view || p.worldY < this.view.y || p.worldY > this.view.y + this.view.h)
@@ -4672,6 +4714,10 @@ class Main extends SoloEffects {
     this.board();
     this.worldView = new BattleView(this, this.mySide, !!(this.net || this.yandexMatch), this.net?.info?.format || 'duel');
     this.ui();
+    this.cardDrag = null;
+    this.input.on('pointermove', (p) => this.dragMove(p));
+    this.input.on('pointerup', (p) => this.dragEnd(p));
+    this.input.on('pointerupoutside', (p) => this.dragEnd(p));
     if (this.mode === 'strategy') this.setupStrategyZoom();
     this.setupCountdown();
     if (this.yandexMatch && this.battle) {
@@ -4701,9 +4747,9 @@ class Main extends SoloEffects {
     this.setStrategyZoom(fitted);
   }
   applyStrategyZoom() {
-    const base = Math.min(this.scale.width / W, this.scale.height / H);
-    this.cameras.main.setZoom(base * this.strategyZoom);
-    this.cameras.main.centerOn(W / 2, H / 2 + 85);
+    const fit = camFit(this);
+    this.cameras.main.setZoom(fit.zoom);
+    this.cameras.main.centerOn(fit.cx, fit.cy);
   }
   setupStrategyZoom() {
     this.strategyZoom = this.strategyZoom || 0.5;
@@ -4750,10 +4796,10 @@ class Main extends SoloEffects {
       return;
     const px = pointer.worldX,
       py = pointer.worldY;
-    const { cols, rows, bx, by, cell } = this.boardConfig;
-    const c = Math.floor((px - bx) / cell),
-      r = Math.floor((py - by) / cell);
-    if (c < 0 || c >= cols || r < 0 || r >= rows || py >= by + rows * cell || !this.lastFrame) return;
+    const { rows } = this.boardConfig;
+    const cellPos = cellAt(px, py, this.boardConfig);
+    if (!cellPos || !this.lastFrame) return;
+    const { c, r } = cellPos;
     const canonicalR = this.net?.info?.format === 'duel' && this.mySide === 'black' ? rows - 1 - r : r;
     if (this.mode === 'strategy' && this.strategyCommandMode) {
       this.strategyAction({ actionType: 'command', c, r: canonicalR });
@@ -4772,7 +4818,10 @@ class Main extends SoloEffects {
     const action = { slot, card, c, r: canonicalR, rev, squad: this.strategySquad || 0 };
     if (!cheatOn && !this.testRange) this.achievementPlayedFigures?.add(card);
     if (this.net) {
-      if (this.lastFrame.phase === 'playing' && !this.lastFrame.pause) this.net.play(action);
+      if (this.lastFrame.phase === 'playing' && !this.lastFrame.pause) {
+        haptic(10);
+        this.net.play(action);
+      }
       return;
     }
     const actor = this.battle.players.white,
@@ -4782,6 +4831,7 @@ class Main extends SoloEffects {
       error = this.battle.play('white', action);
     if (error) this.deny(error, px, py);
     else {
+      haptic(10);
       if (this.yandexMatch)
         commitYandexMultiplayerEvent({
           kind: 'play', version: 1, at: this.battle.now, card, c: action.c, r: action.r,
@@ -4793,6 +4843,7 @@ class Main extends SoloEffects {
   }
   deny(code, x = W / 2, y = H - 180) {
     SFX.play('deny');
+    haptic(18);
     this.note(denied[code] || 'Ход недоступен', x, y);
   }
   updateMomentum(frame) {
@@ -4859,6 +4910,16 @@ class Main extends SoloEffects {
         tile.on('pointerup', () => tile.setFillStyle(col, 1));
       }
     this.add.rectangle(bx + (cols * cell) / 2, by + (rows * cell) / 2, cols * cell + 10, rows * cell + 10).setStrokeStyle(8, 0x5b4636);
+    // Touch affordance: every currently legal cell glows while a card is
+    // selected, because a finger gives no hover feedback.
+    this.cellHi = [];
+    for (let r = 0; r < rows; r++) {
+      this.cellHi[r] = [];
+      for (let c = 0; c < cols; c++)
+        this.cellHi[r][c] = this.add
+          .rectangle(bx + c * cell + cell / 2, by + r * cell + cell / 2, cell - 10, cell - 10, 0x7be39a, 0.16)
+          .setVisible(false);
+    }
     // Keep the logo in the board's clear center lane, away from the menu/draw controls.
     magicText(this, this.uiX(W / 2), this.uiY(20), 'SLASHMATE', {
       fontSize: '28px',
@@ -4918,6 +4979,7 @@ class Main extends SoloEffects {
         size: '20px',
         fill: 0x2a3144,
         stroke: 0x59637a,
+        hitPad: { x: 4, y: 10 },
       });
     }
     if (!this.net || this.net.info.format === 'duel') this.makeHudButton(260, 24, 190, 40, 'Предложить ничью', () => {
@@ -4928,10 +4990,12 @@ class Main extends SoloEffects {
         if (accepted) this.end({ winner: null, killer: null, reason: 'draw', score: this.battle.players.white.score.summary() });
         else this.showDrawNotice('Бот отклонил предложение ничьей');
       }
-    }, { size: '16px', fill: 0x365447, stroke: 0x7be39a });
-    const mute = addMute(this, this.uiX(W - 90), this.uiY(653)),
-      fullscreen = addFs(this, this.uiX(W - 90), this.uiY(693)),
-      settings = addSettings(this, this.uiX(W - 90), this.uiY(733));
+    }, { size: '16px', fill: 0x365447, stroke: 0x7be39a, hitPad: { x: 4, y: 10 } });
+    // Non-overlapping touch bands: each control owns its slice of the right
+    // rail, so a sloppy thumb press never fires the neighbouring button.
+    const mute = addMute(this, this.uiX(W - 90), this.uiY(653), { x: 10, top: 37, bottom: 11 }),
+      fullscreen = addFs(this, this.uiX(W - 90), this.uiY(693), { x: 10, top: 29, bottom: 19 }),
+      settings = addSettings(this, this.uiX(W - 90), this.uiY(733), { x: 10, top: 21, bottom: 27 });
     for (const control of [mute, fullscreen, settings]) {
       control.box.setScale(this.uiScale());
       control.txt.setScale(this.uiScale());
@@ -4992,12 +5056,18 @@ class Main extends SoloEffects {
       card.setScale(scale);
       icon.setScale(scale);
       label.setScale(scale);
-      card.on('pointerdown', () => {
+      card.on('pointerdown', (p) => {
         if (!this.lastFrame?.hand?.[i]) return;
         if (!this.over && !this.panel) {
           SFX.play('select');
-          this.selected = i;
-          this.refresh();
+          const wasSelected = this.selected === i;
+          if (!wasSelected) {
+            this.selected = i;
+            this.refresh();
+          }
+          // Track the press so it can become a drag-to-place gesture; a quick
+          // release back on the same card toggles the selection off instead.
+          this.cardDrag = { id: p.id, slot: i, x: p.x, y: p.y, moved: false, wasSelected };
         }
       });
       this.cards.push({
@@ -5028,6 +5098,101 @@ class Main extends SoloEffects {
     if (this.mode !== 'strategy') this.buildMomentumGauge();
     if (this.mode === 'strategy') this.buildStrategyControls();
   }
+  canPlaceHint(c, r) {
+    const frame = this.lastFrame;
+    const type = frame?.hand?.[this.selected];
+    if (!type) return false;
+    const { cols, rows } = this.boardConfig;
+    if (c < 0 || c >= cols || r < 0 || r >= rows) return false;
+    const cfg = cardConfig(type, (this.masters || []).includes(type));
+    if (cfg.spell) return false;
+    if (this.mode === 'strategy') return !placementBlocked(frame.units, c, r, type, cols);
+    // Mirror place(): the local battle always plays white, only a net duel
+    // seat flips the row, and the server applies the zone to the real side.
+    const netFormat = this.net?.info?.format;
+    const format = netFormat || this.battle?.format || 'standard';
+    const side = this.net ? this.mySide : 'white';
+    const canonicalR = netFormat === 'duel' && this.mySide === 'black' ? rows - 1 - r : r;
+    if (!cfg.squad && !inDeploymentZone(format, side, cols, rows, c, canonicalR)) return false;
+    if (frame.mana < cfg.cost) return false;
+    return !placementBlocked(frame.units, c, r, type, cols);
+  }
+  updateCellHighlights() {
+    if (!this.cellHi) return;
+    const enabled =
+      this.selected >= 0 &&
+      this.mode !== 'strategy' &&
+      !this.over &&
+      !this.panel &&
+      !this._settingsOpen &&
+      this.introT <= 0;
+    const { cols, rows } = this.boardConfig;
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < cols; c++) this.cellHi[r][c].setVisible(enabled && this.canPlaceHint(c, r));
+  }
+  ensureDragVisuals() {
+    if (this.dragGhost) return;
+    const { cell } = this.boardConfig;
+    this.dragGhost = this.add
+      .image(W / 2, H / 2, 'white_pawn')
+      .setDisplaySize(96, 96)
+      .setAlpha(0.95)
+      .setDepth(96)
+      .setVisible(false);
+    this.dragMark = this.add
+      .rectangle(0, 0, Math.max(12, cell - 8), Math.max(12, cell - 8), 0x7be39a, 0.14)
+      .setStrokeStyle(5, 0x7be39a)
+      .setDepth(95)
+      .setVisible(false);
+  }
+  hideDragVisuals() {
+    this.dragGhost?.setVisible(false);
+    this.dragMark?.setVisible(false);
+  }
+  dragMove(p) {
+    const d = this.cardDrag;
+    if (!d || p.id !== d.id || this.selected !== d.slot) return;
+    if (!d.moved && Math.hypot(p.x - d.x, p.y - d.y) < 36) return;
+    d.moved = true;
+    this.ensureDragVisuals();
+    const type = this.lastFrame?.hand?.[d.slot];
+    if (!type) return;
+    const cfg = cardConfig(type, (this.masters || []).includes(type));
+    this.dragGhost
+      .setTexture('white_' + (cfg.sprite || spriteOf(type)))
+      .setPosition(p.worldX, p.worldY - 78)
+      .setVisible(true);
+    const cellPos = cellAt(p.worldX, p.worldY, this.boardConfig);
+    const ok = !!cellPos && this.canPlaceHint(cellPos.c, cellPos.r);
+    this.dragMark
+      .setVisible(!!cellPos)
+      .setFillStyle(ok ? 0x7be39a : 0xff6a6a, 0.14)
+      .setStrokeStyle(5, ok ? 0x7be39a : 0xff6a6a);
+    if (cellPos) {
+      const { bx, by, cell } = this.boardConfig;
+      this.dragMark.setPosition(bx + cellPos.c * cell + cell / 2, by + cellPos.r * cell + cell / 2);
+    }
+  }
+  dragEnd(p) {
+    const d = this.cardDrag;
+    if (!d || p.id !== d.id) return;
+    this.cardDrag = null;
+    this.hideDragVisuals();
+    const z = this.cards?.[d.slot];
+    const onCard =
+      !!z &&
+      Math.abs(p.worldX - z.card.x) <= z.card.width / 2 + 8 &&
+      Math.abs(p.worldY - z.card.y) <= z.card.height / 2 + 8;
+    if (d.moved && !onCard && this.selected === d.slot) {
+      // In strategy mode the tile's own pointerup already placed the order.
+      if (this.mode !== 'strategy') this.place(p);
+      return;
+    }
+    if (onCard && d.wasSelected && this.selected === d.slot) {
+      this.selected = -1;
+      this.refresh();
+    }
+  }
   uiX(x) {
     return this.mode === 'strategy' ? W / 2 + (x - W / 2) / this.strategyZoom : x;
   }
@@ -5054,29 +5219,29 @@ class Main extends SoloEffects {
     this.strategyBuildIndex = 0;
     this.strategyReroll = this.makeHudButton(285, H - 72, 150, 58, 'Реролл', () => {
       this.strategyAction({ actionType: 'reroll' });
-    }, { size: '20px', fill: 0x31546a, stroke: 0x79b8d8 });
+    }, { size: '20px', fill: 0x31546a, stroke: 0x79b8d8, hitPad: { x: 6, y: 6 } });
     this.strategyBuild = this.makeHudButton(995, H - 72, 180, 58, 'Строить: Стена', () => {
       if (this.strategyBuildMode) this.strategyBuildIndex = (this.strategyBuildIndex + 1) % this.strategyBuildTypes.length;
       this.strategyBuildMode = true;
       this.strategyBuild.txt.setText('Поставить: ' + this.strategyBuildLabel());
-    }, { size: '17px', fill: 0x55432d, stroke: 0xe2b96e });
+    }, { size: '17px', fill: 0x55432d, stroke: 0xe2b96e, hitPad: { y: 6 } });
     this.strategySquadButton = this.makeHudButton(1100, 62, 150, 40, 'Отряд: A', () => {
       this.strategySquad = 1 - this.strategySquad;
       this.strategySquadButton.txt.setText('Отряд: ' + (this.strategySquad ? 'B' : 'A'));
-    }, { size: '17px', fill: 0x2c3b50, stroke: 0x8fd3ff });
+    }, { size: '17px', fill: 0x2c3b50, stroke: 0x8fd3ff, hitPad: { x: 6, y: 2 } });
     this.strategyOrderButton = this.makeHudButton(1100, 108, 150, 40, 'Приказ: выкл', () => {
       this.strategyCommandMode = !this.strategyCommandMode;
       this.strategyOrderButton.txt.setText(this.strategyCommandMode ? 'Приказ: вкл' : 'Приказ: выкл');
       this.strategyOrderButton.box.setFillStyle(this.strategyCommandMode ? 0x315c43 : 0x2c3b50);
-    }, { size: '17px', fill: 0x2c3b50, stroke: 0x8fd3ff });
+    }, { size: '17px', fill: 0x2c3b50, stroke: 0x8fd3ff, hitPad: { x: 6, y: 2 } });
     this.strategyZoomOutButton = this.makeHudButton(984, 158, 48, 38, '−', () => this.adjustStrategyZoom(1 / 1.15), {
-      size: '24px', fill: 0x2c3b50, stroke: 0x8fd3ff,
+      size: '24px', fill: 0x2c3b50, stroke: 0x8fd3ff, hitPad: { x: 4, y: 2 },
     });
     this.strategyZoomInButton = this.makeHudButton(1040, 158, 48, 38, '+', () => this.adjustStrategyZoom(1.15), {
-      size: '24px', fill: 0x2c3b50, stroke: 0x8fd3ff,
+      size: '24px', fill: 0x2c3b50, stroke: 0x8fd3ff, hitPad: { x: 4, y: 2 },
     });
     this.strategyZoomFitButton = this.makeHudButton(1132, 158, 128, 38, 'Подогнать', () => this.fitStrategyZoom(), {
-      size: '15px', fill: 0x2c3b50, stroke: 0x8fd3ff,
+      size: '15px', fill: 0x2c3b50, stroke: 0x8fd3ff, hitPad: { x: 2, y: 2 },
     });
   }
   strategyBuildLabel() {
@@ -5215,6 +5380,7 @@ class Main extends SoloEffects {
       z.label.setFontSize(blind ? '36px' : Math.min(20, Math.floor(330 / (cfg.name.length + 4))));
       z.label.setColor('#e8ecf3').setAlpha(ok ? 1 : 0.55);
     });
+    this.updateCellHighlights();
   }
   showRating(rm, x, y) {
     if (!cheatOn && !this.testRange && rm.side === this.mySide) {
