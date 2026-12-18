@@ -327,6 +327,7 @@ export class Battle {
     if (this.mode === 'strategy' && (cfg.obstacle || cfg.spell || cfg.squad || card === 'king')) return 'card';
     if (this.mode === 'strategy' && (p.cooldowns[card] || 0) > this.now) return 'cooldown';
     if (this.mode !== 'strategy' && p.mana < cfg.cost) return 'mana';
+    if (cfg.unique && this.units.some((u) => u.side === side && u.type === card)) return 'unique';
     if (this.blocked(c, r, card)) return 'busy';
     const tempo = p.score.play(this, side, card, c, r, p.mana, cfg, squad);
     if (this.mode === 'strategy') p.cooldowns[card] = this.now + 3500;
@@ -397,6 +398,12 @@ export class Battle {
           twin.order = this.players[side].orders[squad] ? { ...this.players[side].orders[squad] } : null;
         }
         this.emit('note', x, y, { text: 'Двойня!' });
+      }
+      if (cfg.dropDmg) {
+        // The megaknight arrives from the sky and crushes everything under its hooves.
+        u.landed = false;
+        u.landTime = this.now + 1150;
+        u.pendingDrop = true;
       }
     }
   }
@@ -598,6 +605,24 @@ export class Battle {
         side: torpedo.side, type: 'fire', half: CELL * 0.52,
         t: torpedo.cfg.fireDur, burn: torpedo.cfg.fireDmg,
       });
+    }
+  }
+  // Heavy area crush used by the megaknight: summon drop, jump stomp and death fall.
+  megaCrush(src, x, y, rCells, { dmg, kingDmg = null, towerDmg = null, obstacles = true, knock = 0 }) {
+    const SR = CELL * rCells;
+    for (const u of [...this.units]) {
+      if (u === src || this.isAlly(u.side, src.side) || u.dead || !u.landed || u.stealth) continue;
+      if (u.cfg.obstacle && !obstacles) continue;
+      if (distance(x, y, u.x, u.y) > SR) continue;
+      if (kingDmg != null && isLeader(u.type)) u.hurt(kingDmg, true, true, src);
+      else u.hurt(dmg, true, true, src);
+      if (knock && !u.dead) src.knockOf(u, knock);
+    }
+    if (towerDmg != null) {
+      for (const tw of this.towers.slice()) {
+        if (!this.isEnemy(tw.side, src.side) || distance(x, y, tw.x, tw.y) > SR + TOWER.radius) continue;
+        tw.hurt(towerDmg);
+      }
     }
   }
   ricochetStep(b, dt) {

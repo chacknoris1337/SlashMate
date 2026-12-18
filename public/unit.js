@@ -239,6 +239,11 @@ export class Unit {
     this.dead = true;
     this.deathDamage = Math.max(0, Number(lethalDamage) || 0);
     if (this.type === 'torpedo') this.world.torpedoBlast(this);
+    if (this.cfg.crashDmg) {
+      // Toppling on its side, the megaknight crushes whoever stands under the corpse.
+      this.effect('stomp', { r: this.cfg.stompR * CELL });
+      this.world.megaCrush(this, this.x, this.y, this.cfg.stompR, { dmg: this.cfg.crashDmg, obstacles: false });
+    }
     if (this.mountedOn?.mountRider === this) this.mountedOn.mountRider = null;
     if (this.heldBy) {
       this.heldBy.shield = null;
@@ -347,7 +352,15 @@ export class Unit {
     if (!this.landed) {
       if (this.world.now < this.landTime) return;
       this.landed = true;
-      this.effect('land');
+      this.effect('land', { big: !!this.cfg.stompR, smash: !!this.pendingDrop });
+      if (this.pendingDrop) {
+        this.pendingDrop = false;
+        this.world.megaCrush(this, this.x, this.y, this.cfg.stompR, {
+          dmg: this.cfg.dropDmg,
+          kingDmg: this.cfg.kingDmg,
+          towerDmg: this.cfg.towerDmg,
+        });
+      }
     }
     if (this.motion) {
       const { sx, sy, x, y, start, ms, accelerate } = this.motion;
@@ -490,6 +503,7 @@ export class Unit {
         if (distance(this.x, this.y, u.x, u.y) <= SR) {
           if (isLeader(u.type) && big) u.hurt(this.cfg.kingDmg || 150, true, true, this);
           else u.hurt(this.jdmg, true, big, this);
+          if (big && this.cfg.stompKnock && !u.dead) this.knockOf(u, this.cfg.stompKnock);
         }
       }
       if (big) {
@@ -722,7 +736,28 @@ export class Unit {
     else if (ai === 'ferz') this.ferzAI(t, dt);
     else if (ai === 'weasel') this.weaselAI(t, dt);
     else if (ai === 'torpedo') this.torpedoAI(t, dt);
+    else if (ai === 'megaknight') this.megaknightAI(t, dt);
     this.clampToBoard();
+  }
+  megaknightAI(t, dt) {
+    if (this.megaJumpCd === undefined) this.megaJumpCd = between(5500, 9500);
+    this.megaJumpCd -= dt;
+    if (this.megaJumpCd <= 0) {
+      this.megaJumpCd = between(this.cfg.jumpCdMin, this.cfg.jumpCdMax);
+      if (t.kind === 'unit' && t.d > this.cfg.range && t.d <= CELL * 6.5) {
+        this.note('МЕГА-ПРЫЖОК!');
+        this.startJump(t.o.x, t.o.y, this.cfg.stompDmg, t.o);
+        return;
+      }
+    }
+    if (t.d <= this.cfg.range + this.radius(t)) {
+      if (this.cd <= 0) {
+        this.cd = this.cfg.cd;
+        this.hit(t, this.cfg.dmg, 0xffd166);
+      }
+      return;
+    }
+    this.advance(t, dt, this.cfg.speed);
   }
   radius(t) {
     return t.kind === 'tower' ? TOWER.radius : 0;

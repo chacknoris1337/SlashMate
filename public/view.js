@@ -358,9 +358,9 @@ export class BattleView {
       case 'jump':
         SFX.play('dash');
         s.dust(x, y + CELL * 0.4, 5, 12);
-        if (u?.type === 'duck') {
+        if (u?.type === 'duck' || u?.type === 'megaknight') {
           const mark = s.add
-            .circle(e.tx, this.y(e.ty), CELL * TYPES.duck.stompR, 0xffd166, 0.18)
+            .circle(e.tx, this.y(e.ty), CELL * (u.cfg.stompR || TYPES.duck.stompR), 0xffd166, 0.18)
             .setStrokeStyle(5, 0xff4040, 0.9)
             .setDepth(30);
           s.tweens.add({

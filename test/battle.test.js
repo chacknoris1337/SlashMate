@@ -67,7 +67,7 @@ test('Grasshopper kills still leave a meaningful cooldown before its next jump',
 
 test('the 11 new figures are catalogued and their signature attacks run in the battle model', () => {
   const types = ['chancellor', 'archbishop', 'alfil', 'grasshopper', 'dragonbishop', 'dabbaba', 'alibaba', 'ferz', 'weasel', 'berolina', 'torpedo'];
-  assert.equal(ALL.length, 41);
+  assert.equal(ALL.length, 42);
   for (const type of types) {
     assert.ok(ALL.includes(type), `${type} is in the collection`);
     assert.ok(TYPES[type].desc);

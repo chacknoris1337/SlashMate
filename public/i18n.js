@@ -172,6 +172,7 @@ const RU_EN = new Map(Object.entries({
   'Саженец': 'Sapling',
   'Амазонка': 'Amazon',
   'Двойной конь': 'Double Knight',
+  'Мега-конь': 'Mega Knight',
   'Канцлер': 'Chancellor',
   'Архибишоп': 'Archbishop',
   'Альфиль': 'Alfil',
