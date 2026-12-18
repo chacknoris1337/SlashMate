@@ -274,6 +274,25 @@ function drawPiece(x, type, fill, line) {
     x.stroke();
     x.lineWidth = 6;
   }
+  if (type === 'megaknight') {
+    // The giant: the knight grown from its base, with plated armor seams.
+    x.save();
+    x.translate(90, 174);
+    x.scale(1.14, 1.14);
+    x.translate(-90, -174);
+    drawPiece(x, 'knight', fill, line);
+    x.strokeStyle = line;
+    x.lineWidth = 5;
+    x.beginPath();
+    x.moveTo(99, 101);
+    x.quadraticCurveTo(111, 110, 117, 127);
+    x.stroke();
+    x.beginPath();
+    x.moveTo(93, 116);
+    x.quadraticCurveTo(105, 125, 111, 141);
+    x.stroke();
+    x.restore();
+  }
   if (type === 'knight' || type === 'jumper') {
     if (type === 'jumper') {
       x.beginPath();
@@ -1778,6 +1797,7 @@ export function prepareArt(scene, challengers) {
       'weasel',
       'berolina',
       'torpedo',
+      'megaknight',
     ].forEach((type) => {
       const dm =
         type === 'wall' ? [360, 180] : type === 'archer' || type === 'archerstone' ? [180, 300] : [180, 180];

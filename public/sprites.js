@@ -482,12 +482,13 @@ export class PieceSprite extends Phaser.GameObjects.Container {
     if (this.marker) this.marker.destroy();
     SFX.play('die');
     const airborne = !!event.airborne,
+      mega = this.type === 'megaknight',
       dir = event.fallDir || (Math.random() < 0.5 ? -1 : 1),
       s = this.scene,
       x = this.x,
       y = this.y,
       lethalForce = Phaser.Math.Clamp((Number(event.deathDamage) || 0) / Math.max(1, this.cfg.hp), 0, 3) / 3,
-      travel = 2.2 + lethalForce * 2.4,
+      travel = mega ? 0.7 : 2.2 + lethalForce * 2.4,
       duration = Math.round(300 - lethalForce * 80),
       fadeDelay = Math.round(90 + lethalForce * 20),
       fadeDuration = 170;
@@ -502,7 +503,7 @@ export class PieceSprite extends Phaser.GameObjects.Container {
       targets: this,
       x: x + dir * CELL * travel,
       y: y + (airborne ? -CELL * (1.05 + lethalForce * 0.5) : CELL * (0.12 + lethalForce * 0.12)),
-      scale: airborne ? 0.76 : 0.82,
+      scale: airborne ? 0.76 : mega ? 0.94 : 0.82,
       duration,
       ease: 'Expo.easeOut',
     });
@@ -519,7 +520,7 @@ export class PieceSprite extends Phaser.GameObjects.Container {
     });
     s.tweens.add({
       targets: this.body,
-      angle: dir * (airborne ? 720 + lethalForce * 360 : 220 + lethalForce * 140),
+      angle: mega ? dir * 96 : dir * (airborne ? 720 + lethalForce * 360 : 220 + lethalForce * 140),
       duration,
       ease: 'Expo.easeOut',
     });

@@ -184,6 +184,7 @@ const RECIPES = [
   { res: 'weasel', a: 'archer', b: 'wizard' },
   { res: 'berolina', a: 'pawn', b: 'checker' },
   { res: 'torpedo', a: 'rook', b: 'fire' },
+  { res: 'megaknight', a: 'knight', b: 'amazon' },
 ];
 const craftCost = (res) => Math.round(2 + 1.2 * TYPES[res].cost);
 function findRecipe(a, b) {
@@ -5106,12 +5107,13 @@ class Main extends SoloEffects {
     if (c < 0 || c >= cols || r < 0 || r >= rows) return false;
     const cfg = cardConfig(type, (this.masters || []).includes(type));
     if (cfg.spell) return false;
-    if (this.mode === 'strategy') return !placementBlocked(frame.units, c, r, type, cols);
     // Mirror place(): the local battle always plays white, only a net duel
     // seat flips the row, and the server applies the zone to the real side.
     const netFormat = this.net?.info?.format;
     const format = netFormat || this.battle?.format || 'standard';
     const side = this.net ? this.mySide : 'white';
+    if (cfg.unique && frame.units.some((u) => u.side === side && u.type === type)) return false;
+    if (this.mode === 'strategy') return !placementBlocked(frame.units, c, r, type, cols);
     const canonicalR = netFormat === 'duel' && this.mySide === 'black' ? rows - 1 - r : r;
     if (!cfg.squad && !inDeploymentZone(format, side, cols, rows, c, canonicalR)) return false;
     if (frame.mana < cfg.cost) return false;
