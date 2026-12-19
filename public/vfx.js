@@ -50,6 +50,7 @@ export class Effects extends Phaser.Scene {
   fogUpdate(dt) {
     const srcs = this.fogCache.sources,
       R = CELL * 3.5,
+      R2 = R * R,
       k = Math.min(1, dt * 0.01),
       { cols, rows, bx, by, cell } = this.fogBoard,
       cx = bx + (cols * cell) / 2,
@@ -62,13 +63,24 @@ export class Effects extends Phaser.Scene {
             se: [bx + cols * cell - CELL * 1.1, by + rows * cell - CELL * 1.1],
             sw: [bx + CELL * 1.1, by + rows * cell - CELL * 1.1],
           })[this.fogSide];
+    const hx = home ? home[0] : null,
+      hy = home ? home[1] : null;
     for (const f of this.fogCells) {
-      const ownTerritory = home && (f.x - cx) * (home[0] - cx) + (f.y - cy) * (home[1] - cy) >= 0;
-      let vis = Boolean(ownTerritory);
-      for (const source of srcs) {
-        if (Phaser.Math.Distance.Between(source.x, source.y, f.x, f.y) <= R) {
-          vis = true;
-          break;
+      // Own territory depends only on the home point — cached per cell.
+      if (f._ownHx !== hx || f._ownHy !== hy) {
+        f._ownHx = hx;
+        f._ownHy = hy;
+        f.own = hx !== null && (f.x - cx) * (hx - cx) + (f.y - cy) * (hy - cy) >= 0;
+      }
+      let vis = f.own;
+      if (!vis) {
+        for (const source of srcs) {
+          const dx = source.x - f.x,
+            dy = source.y - f.y;
+          if (dx * dx + dy * dy <= R2) {
+            vis = true;
+            break;
+          }
         }
       }
       f.a += ((vis ? 0 : 0.96) - f.a) * k;
