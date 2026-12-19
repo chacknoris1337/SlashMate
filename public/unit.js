@@ -282,10 +282,18 @@ export class Unit {
       return { kind: 'unit', o: this.wallTarget, d: wallInfo(this.wallTarget, this.x, this.y).d };
     }
     const e = this.enemy();
-    if (e) return e;
-    const t = this.world.enemyTower(this.side, this.x, this.y);
-    if (!t) return null;
-    return { kind: 'tower', o: t, d: distance(this.x, this.y, t.x, t.y) };
+    const tw = this.world.enemyTower(this.side, this.x, this.y);
+    const td = tw ? distance(this.x, this.y, tw.x, tw.y) : Infinity;
+    const tower = tw ? { kind: 'tower', o: tw, d: td } : null;
+    // Per-figure priority from rules: 'tower' figures march on the fortress
+    // and ignore armies, 'units' figures keep fighting enemies even while
+    // standing against the fortress.
+    if (this.cfg.prefer === 'tower') return tower || e;
+    if (this.cfg.prefer === 'units') return e || tower;
+    // Default: the fortress within attack reach — hit it rather than enemies
+    // that appear beside you.
+    if (tower && td <= this.cfg.range + TOWER.radius) return tower;
+    return e || tower;
   }
   separate(mx, my) {
     for (const o of this.world.units) {
@@ -795,16 +803,15 @@ export class Unit {
     this.moving = true;
     if (Math.abs(dx) > 3) this.setLook(dx >= 0 ? 1 : -1);
     if (this.cd <= 0) {
-      if (e && e.d <= this.cfg.range) {
+      const dd = et ? distance(this.x, this.y, et.x, et.y) : Infinity;
+      // The fortress within attack reach beats any enemy standing next to you.
+      if (et && dd <= this.cfg.range + TOWER.radius) {
+        this.cd = this.cfg.cd;
+        this.hit({ kind: 'tower', o: et, d: dd }, this.cfg.dmg, 0xffd166);
+      } else if (e && e.d <= this.cfg.range) {
         this.cd = this.cfg.cd;
         if (this.cfg.circleDmg) this.circleAttack(e);
         else this.hit(e, this.cfg.dmg, 0xffd166);
-      } else if (et) {
-        const dd = distance(this.x, this.y, et.x, et.y);
-        if (dd <= this.cfg.range + TOWER.radius) {
-          this.cd = this.cfg.cd;
-          this.hit({ kind: 'tower', o: et, d: dd }, this.cfg.dmg, 0xffd166);
-        }
       }
     }
   }
@@ -822,14 +829,16 @@ export class Unit {
         .sort((a, b) => distance(this.x, this.y, a.x, a.y) - distance(this.x, this.y, b.x, b.y))[0];
       if (k) goal = { kind: 'unit', o: k };
     }
-    const e = this.enemy();
-    if (e && e.d <= this.cfg.range && this.cd <= 0) {
+    // The shared pick applies the proximity and priority rules: hugging the
+    // fortress means hitting the fortress, otherwise enemies are cut en route.
+    const tg = this.target();
+    if (tg && tg.d <= this.cfg.range + this.radius(tg) && this.cd <= 0) {
       this.cd = this.cfg.cd;
-      this.setLook(e.o.x >= this.x ? 1 : -1);
-      this.hit(e, this.cfg.dmg, 0xffd166);
+      this.setLook(tg.o.x >= this.x ? 1 : -1);
+      this.hit(tg, this.cfg.dmg, 0xffd166);
     }
     if (!goal) {
-      if (e) goal = { kind: 'unit', o: e.o };
+      if (tg) goal = { kind: tg.kind, o: tg.o };
       else return;
     }
     const dx = goal.o.x - this.x,
