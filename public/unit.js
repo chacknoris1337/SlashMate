@@ -257,25 +257,44 @@ export class Unit {
     this.world.unitDied(this);
   }
   enemy() {
+    const w = this.world;
+    // One full scan per tick and per position: several AI paths ask for the
+    // nearest enemy during the same update. A cached victim that died since
+    // (our own strike) or a fresh spawn forces a new scan.
+    if (this._enTick === w.now && this._enRev === w.spawnRev && this._enX === this.x && this._enY === this.y) {
+      const hit = this._enHit;
+      if (hit === null) return null;
+      if (!hit.o.dead) return { kind: 'unit', o: hit.o, d: hit.d };
+    }
     let b = null,
-      bd = 1e9;
-    for (const u of this.world.units) {
+      bd2 = Infinity;
+    const sx = this.x,
+      sy = this.y;
+    for (const u of w.units) {
       if (
-        this.world.isAlly(u.side, this.side) ||
+        w.isAlly(u.side, this.side) ||
         u.dead ||
         !u.landed ||
         u.stealth ||
         (u.cfg.obstacle && u !== this.wallTarget) ||
-        (this.world.mode === 'strategy' && !this.world.visibleTo(this.side, u))
+        (w.mode === 'strategy' && !w.visibleTo(this.side, u))
       )
         continue;
-      const d = distance(this.x, this.y, u.x, u.y);
-      if (d < bd) {
-        bd = d;
+      const dx = u.x - sx,
+        dy = u.y - sy,
+        d2 = dx * dx + dy * dy;
+      if (d2 < bd2) {
+        bd2 = d2;
         b = u;
       }
     }
-    return b ? { kind: 'unit', o: b, d: bd } : null;
+    const hit = b ? { o: b, d: Math.sqrt(bd2) } : null;
+    this._enTick = w.now;
+    this._enRev = w.spawnRev;
+    this._enX = sx;
+    this._enY = sy;
+    this._enHit = hit;
+    return hit ? { kind: 'unit', o: hit.o, d: hit.d } : null;
   }
   target() {
     if (this.wallTarget && !this.wallTarget.dead) {
@@ -283,25 +302,27 @@ export class Unit {
     }
     const e = this.enemy();
     const tw = this.world.enemyTower(this.side, this.x, this.y);
-    const td = tw ? distance(this.x, this.y, tw.x, tw.y) : Infinity;
-    const tower = tw ? { kind: 'tower', o: tw, d: td } : null;
+    if (!tw) return e;
+    const td = distance(this.x, this.y, tw.x, tw.y);
     // Per-figure priority from rules: 'tower' figures march on the fortress
     // and ignore armies, 'units' figures keep fighting enemies even while
-    // standing against the fortress.
-    if (this.cfg.prefer === 'tower') return tower || e;
-    if (this.cfg.prefer === 'units') return e || tower;
-    // Default: the fortress within attack reach — hit it rather than enemies
-    // that appear beside you.
-    if (tower && td <= this.cfg.range + TOWER.radius) return tower;
-    return e || tower;
+    // standing against the fortress. Default: the fortress within attack
+    // reach — hit it rather than enemies that appear beside you. The tower
+    // wrapper is only built when it actually wins the pick.
+    const prefer = this.cfg.prefer;
+    if (prefer === 'tower' || (prefer !== 'units' && td <= this.cfg.range + TOWER.radius) || !e)
+      return { kind: 'tower', o: tw, d: td };
+    return e;
   }
   separate(mx, my) {
+    const r2 = (CELL * 0.72) * (CELL * 0.72);
     for (const o of this.world.units) {
       if (o === this || o.dead || !o.landed || o.cfg.obstacle) continue;
       const ox = this.x - o.x,
         oy = this.y - o.y,
-        d = Math.hypot(ox, oy);
-      if (d > 0 && d < CELL * 0.72) {
+        d2 = ox * ox + oy * oy;
+      if (d2 > 0 && d2 < r2) {
+        const d = Math.sqrt(d2);
         mx += (ox / d) * 0.8;
         my += (oy / d) * 0.8;
       }
@@ -1497,9 +1518,17 @@ export class Unit {
     this.x += h.x * step;
     this.y += h.y * step;
     this.moving = true;
-    const collision = this.world.units.some((u) => u !== this && !u.dead && u.landed && distance(this.x, this.y, u.x, u.y) < CELL * 0.46);
+    const hitR2 = (CELL * 0.46) * (CELL * 0.46);
+    const collision = this.world.units.some((u) => {
+      if (u === this || u.dead || !u.landed) return false;
+      const dx = u.x - this.x, dy = u.y - this.y;
+      return dx * dx + dy * dy < hitR2;
+    });
     const towerTarget = this.world.enemyTower(this.side, this.x, this.y);
-    const tower = towerTarget && distance(this.x, this.y, towerTarget.x, towerTarget.y) < TOWER.radius + CELL * 0.4;
+    const towerR = TOWER.radius + CELL * 0.4;
+    const towerDx = towerTarget ? towerTarget.x - this.x : 0,
+      towerDy = towerTarget ? towerTarget.y - this.y : 0;
+    const tower = Boolean(towerTarget) && towerDx * towerDx + towerDy * towerDy < towerR * towerR;
     const m = CELL * 0.4;
     if (collision || tower || this.x <= this.world.bx + m || this.x >= this.world.bx + this.world.bw - m || this.y <= this.world.by + m || this.y >= this.world.by + this.world.bh - m)
       this.die();

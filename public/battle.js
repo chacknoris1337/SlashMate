@@ -103,6 +103,7 @@ export class Battle {
     this.manaInterval = mode === 'blitz' ? MANA_INTERVAL / 2 : MANA_INTERVAL;
     this.timeScale = mode === 'blitz' ? 1.5 : 1;
     this.now = 0;
+    this.spawnRev = 0;
     this.nextId = 1;
     this.units = [];
     this.bullets = [];
@@ -349,6 +350,8 @@ export class Battle {
   addUnit(x, y, side, type) {
     const u = new Unit(this, x, y, side, type);
     this.units.push(u);
+    // New combatant: invalidate the per-tick nearest-enemy caches.
+    this.spawnRev = (this.spawnRev || 0) + 1;
     return u;
   }
   spawnLeader(side, x, y) {
@@ -795,6 +798,12 @@ export class Battle {
     const p = this.players[side];
     const enemySide = this.format === 'duel' ? other(side) : this.enemySide(side, this.home(side).x, this.home(side).y);
     const visible = (u) => this.visibleTo(side, u);
+    // The play log only grows with new plays — snapshot it once per change
+    // instead of re-copying up to 128 records on every tick.
+    if (this._playRev !== this.playSequence) {
+      this._playRev = this.playSequence;
+      this._playEvents = this.playLog.map((play) => ({ ...play }));
+    }
     return {
       format: this.format,
       side,
@@ -812,7 +821,7 @@ export class Battle {
       orders: Object.fromEntries(Object.entries(p.orders).map(([group, order]) => [group, { ...order }])),
       squadZones: this.mode === 'strategy' ? [0, 1].map((squad) => ({ squad, ...this.squadZone(side, squad) })) : [],
       mana: p.mana,
-      playEvents: this.playLog.map((play) => ({ ...play })),
+      playEvents: this._playEvents,
       enemyMana: this.players[enemySide]?.mana ?? 0,
       progress: Math.round((p.progress / this.manaInterval) * 1000) / 1000,
       towers: this.towers.map((t) => ({ ...pos(t), hp: round(t.hp) })),

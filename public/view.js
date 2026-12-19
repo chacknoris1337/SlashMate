@@ -40,6 +40,8 @@ export class BattleView {
     this.orderMarkers = new Map();
     this.squadZones = new Map();
     this.terrainViews = new Map();
+    this.trails = [];
+    this.trailPool = [];
     this.lastTime = null;
     if (scene.mode === 'strategy') scene.setupFog(format, side);
   }
@@ -250,6 +252,12 @@ export class BattleView {
     }
   }
 
+  spawnTrail(x, y, color) {
+    const dot = this.trailPool.pop() || this.s.add.circle(0, 0, 3, 0xffffff, 0.5).setDepth(19);
+    dot.setFillStyle(color, 0.5).setPosition(x, y).setVisible(true).setAlpha(1).setScale(1);
+    this.trails.push({ dot, life: 200 });
+  }
+
   update(dt) {
     const s = this.s;
     for (const u of this.units.values()) {
@@ -258,8 +266,20 @@ export class BattleView {
     }
     for (const b of this.bullets.values()) {
       interpolate(b, dt);
-      const dot = s.add.circle(b.x, b.y, 3, b.trail, 0.5).setDepth(19);
-      s.tweens.add({ targets: dot, alpha: 0, scale: 0.3, duration: 200, onComplete: () => dot.destroy() });
+      this.spawnTrail(b.x, b.y, b.trail);
+    }
+    // Pooled trail dots fade out without per-frame GameObject/tween churn.
+    for (let i = this.trails.length - 1; i >= 0; i--) {
+      const t = this.trails[i];
+      t.life -= dt;
+      if (t.life <= 0) {
+        t.dot.setVisible(false);
+        this.trailPool.push(t.dot);
+        this.trails.splice(i, 1);
+      } else {
+        const k = t.life / 200;
+        t.dot.setAlpha(k).setScale(0.3 + 0.7 * k);
+      }
     }
     for (const z of this.zones.values()) s.updateZone(z, dt);
     if (s.mode === 'strategy') {
