@@ -171,7 +171,11 @@ test('the 11 new figures are catalogued and their signature attacks run in the b
 
   const torpedoBattle = make(['pawn', 'bishop', 'rook']);
   const torpedo = torpedoBattle.addUnit(x, y, 'white', 'torpedo');
-  const impactTarget = torpedoBattle.addUnit(x + CELL * 0.8, y, 'black', 'bishop');
+  // prefer: 'tower' steers the torpedo at the fortress, so the frozen blocker
+  // goes onto that line — contact still detonates it.
+  const fort = torpedoBattle.towers.find((t) => t.side === 'black');
+  const ang = Math.atan2(fort.y - y, fort.x - x);
+  const impactTarget = torpedoBattle.addUnit(x + Math.cos(ang) * CELL * 0.8, y + Math.sin(ang) * CELL * 0.8, 'black', 'bishop');
   impactTarget.frozenT = 30000;
   advance(torpedoBattle, 100);
   assert.ok(!torpedoBattle.units.includes(torpedo), 'collision detonates the torpedo');
