@@ -220,6 +220,23 @@ function drawPiece(x, type, fill, line) {
     x.beginPath(); x.arc(90, 52, 22, 0, Math.PI * 2); fs();
     if (type === 'clone') { x.fillStyle = fill; x.strokeStyle = line; }
     base();
+    if (type === 'pawn') {
+      // New Year wreath: a green ring with three red berries around the head.
+      x.strokeStyle = '#2f7d3a';
+      x.lineWidth = 5;
+      x.beginPath();
+      x.arc(90, 52, 26, 0, Math.PI * 2);
+      x.stroke();
+      x.fillStyle = '#d8342c';
+      for (const [bx, by] of [[74, 34], [106, 36], [90, 78]]) {
+        x.beginPath();
+        x.arc(bx, by, 4, 0, Math.PI * 2);
+        x.fill();
+      }
+      x.fillStyle = fill;
+      x.strokeStyle = line;
+      x.lineWidth = 6;
+    }
   } else if (type === 'peasant') {
     pawnBody(); base();
     x.beginPath(); x.ellipse(90, 38, 36, 9, 0, 0, Math.PI * 2); fs();
@@ -394,6 +411,42 @@ function drawPiece(x, type, fill, line) {
     x.lineTo(118, 32); x.lineTo(118, 67); x.closePath(); fs();
     x.beginPath(); x.moveTo(73, 94); x.lineTo(107, 94); x.stroke();
     base();
+    // New Year garland: two green swags with baubles and a star on the battlement.
+    x.strokeStyle = '#2f7d3a';
+    x.lineWidth = 4;
+    x.beginPath();
+    x.moveTo(75, 96);
+    x.quadraticCurveTo(90, 110, 105, 96);
+    x.stroke();
+    x.beginPath();
+    x.moveTo(71, 122);
+    x.quadraticCurveTo(90, 136, 109, 122);
+    x.stroke();
+    const bauble = (bx, by, col) => {
+      x.fillStyle = col;
+      x.beginPath();
+      x.arc(bx, by, 4.5, 0, Math.PI * 2);
+      x.fill();
+    };
+    bauble(82, 101, '#d8342c');
+    bauble(90, 103, '#ffd166');
+    bauble(98, 101, '#d8342c');
+    bauble(81, 127, '#ffd166');
+    bauble(90, 129, '#d8342c');
+    bauble(99, 127, '#ffd166');
+    x.fillStyle = '#ffd166';
+    x.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? 4 : 9;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const px = 90 + Math.cos(a) * r, py = 22 + Math.sin(a) * r;
+      if (i) x.lineTo(px, py); else x.moveTo(px, py);
+    }
+    x.closePath();
+    x.fill();
+    x.fillStyle = fill;
+    x.strokeStyle = line;
+    x.lineWidth = 6;
   }
   if (type === 'queen') {
     x.beginPath();
@@ -799,6 +852,29 @@ function drawPiece(x, type, fill, line) {
     x.beginPath();
     x.arc(90, 128, 10, 0.2, Math.PI - 0.2);
     x.stroke();
+    // New Year baubles on the branches and a star on top.
+    const bulb = (bx, by, col) => {
+      x.fillStyle = col;
+      x.beginPath();
+      x.arc(bx, by, 5, 0, Math.PI * 2);
+      x.fill();
+    };
+    bulb(56, 72, '#d8342c');
+    bulb(125, 72, '#ffd166');
+    bulb(32, 67, '#ffd166');
+    bulb(150, 68, '#d8342c');
+    bulb(73, 32, '#d8342c');
+    bulb(106, 30, '#ffd166');
+    x.fillStyle = '#ffd166';
+    x.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? 4.5 : 10;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      const px = 90 + Math.cos(a) * r, py = 12 + Math.sin(a) * r;
+      if (i) x.lineTo(px, py); else x.moveTo(px, py);
+    }
+    x.closePath();
+    x.fill();
     x.fillStyle = fill;
     x.lineWidth = 6;
   }

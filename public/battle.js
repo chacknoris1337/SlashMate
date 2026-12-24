@@ -28,6 +28,7 @@ import {
 } from './rules.js';
 import { Unit } from './unit.js';
 import { Score } from './score.js';
+import { rollHat } from './newyear.js';
 
 const round = (n) => Math.round(n * 10) / 10;
 const pos = (obj) => ({ id: obj.id, x: round(obj.x), y: round(obj.y), side: obj.side });
@@ -384,18 +385,21 @@ export class Battle {
       for (let i = 0; i < cfg.squad; i++) {
         const offset = (i - (cfg.squad - 1) / 2) * CELL * 0.7;
         const u = this.addUnit(clamp(x + offset, this.bx + CELL * 0.4, this.bx + this.bw - CELL * 0.4), y, side, cfg.unit);
+        u.hat = rollHat();
         if (this.mode === 'strategy') u.squad = squad;
         u.landed = false;
         u.landTime = this.now + 1150;
       }
     } else {
       const u = this.addUnit(x, y, side, type);
+      if (!cfg.obstacle) u.hat = rollHat();
       if (this.mode === 'strategy') {
         u.squad = squad;
         u.order = this.players[side].orders[squad] ? { ...this.players[side].orders[squad] } : null;
       }
       if (cfg.twin && Math.random() < cfg.twin) {
         const twin = this.addUnit(clamp(x + CELL * 0.6, this.bx + CELL * 0.4, this.bx + this.bw - CELL * 0.4), y, side, type);
+        if (!cfg.obstacle) twin.hat = rollHat();
         if (this.mode === 'strategy') {
           twin.squad = squad;
           twin.order = this.players[side].orders[squad] ? { ...this.players[side].orders[squad] } : null;
@@ -843,6 +847,7 @@ export class Battle {
         order: this.mode === 'strategy' && u.side === side && u.order ? { ...u.order } : undefined,
         hp: round(u.hp),
         master: u.cfg.master,
+        hat: u.hat || undefined,
         look: u.look,
         aim: u.type === 'dabbaba' ? Math.round(u.turretAngle * 1000) / 1000 : undefined,
         moving: u.moving || undefined,
