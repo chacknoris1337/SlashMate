@@ -1288,7 +1288,10 @@ class Lobby extends Phaser.Scene {
   create() {
     fitCam(this);
     animBg(this, false);
-    addSnow(this, { count: 55 });
+    // Snow in front of every menu surface, dialogs included — not just the
+    // backdrop: one dense layer over the UI plus slow, close-to-camera flakes.
+    addSnow(this, { count: 75, depth: 900 });
+    addSnow(this, { count: 22, depth: 901, size: 9, speed: 0.55, alpha: 0.7 });
     this.content = this.add.container(0, 0);
     this.buildNav();
     addMute(this, W - 90, 26, { top: 6, bottom: 2, x: 8 });
@@ -4237,9 +4240,15 @@ class Lobby extends Phaser.Scene {
       add = (object) => { c.add(object); return object; },
       articles = [
         {
+          tag: 'НОВОГОДНИЙ ИВЕНТ',
+          title: 'Снег, шапки и подарки',
+          text: 'Снег идёт на поле и в меню, у части призывов выпадает новогодняя шапка, а за каждый завершённый матч — подарок: жетоны, кристаллы или редкая фигура.',
+          image: 'white_tree',
+        },
+        {
           tag: 'ОНЛАЙН',
           title: 'Аккаунты и общий ELO',
-          text: 'Создайте аккаунт, чтобы сохранять прогресс в облаке и участвовать в общей таблице. Новые игроки начинают с 400 ELO.',
+          text: 'Сохраняйте прогресс в облаке: создайте аккаунт, чтобы участвовать в общей таблице. Новые игроки начинают с 400 ELO.',
           image: 'white_king',
         },
         {
@@ -4277,15 +4286,15 @@ class Lobby extends Phaser.Scene {
     add(this.add.rectangle(W / 2, 186, W - 60, 250, 0x202a3a).setStrokeStyle(4, 0x8b7048));
     add(this.add.image(282, 186, 'newsBanner').setDisplaySize(444, 250));
     add(this.add.rectangle(282, 186, 448, 254, 0x000000, 0).setStrokeStyle(3, 0xc19850));
-    add(this.add.text(530, 98, 'СВЕЖИЕ СОБЫТИЯ', {
+    add(this.add.text(530, 98, 'НОВОГОДНИЙ ИВЕНТ', {
       fontFamily: 'Georgia, serif', fontSize: '17px', fontStyle: 'bold', color: '#d9b873',
       stroke: '#171b22', strokeThickness: 4,
     }));
-    add(this.add.text(530, 143, 'Аккаунты и общий ELO\nтеперь в игре', {
+    add(this.add.text(530, 143, 'Снег, шапки\nи подарки', {
       fontFamily: 'Georgia, serif', fontSize: '30px', fontStyle: 'bold', color: '#f4e8cf',
       stroke: '#171b22', strokeThickness: 5, lineSpacing: 3,
     }));
-    add(this.add.text(530, 226, 'Сохраняйте прогресс в облаке\nи начинайте рейтинг с 400 ELO.', {
+    add(this.add.text(530, 226, 'Играйте — и получайте\nподарки за каждый матч.', {
       fontFamily: 'Georgia, serif', fontSize: '19px', color: '#c7ced9',
       stroke: '#171b22', strokeThickness: 4, lineSpacing: 4,
     }));
@@ -4716,7 +4725,8 @@ class Main extends SoloEffects {
   create() {
     fitCam(this);
     animBg(this, true, !!this.challenger);
-    addSnow(this);
+    addSnow(this, { count: 90 });
+    addSnow(this, { count: 16, depth: 71, size: 8, speed: 0.6, alpha: 0.7 });
     this.board();
     this.worldView = new BattleView(this, this.mySide, !!(this.net || this.yandexMatch), this.net?.info?.format || 'duel');
     this.ui();
@@ -4898,7 +4908,7 @@ class Main extends SoloEffects {
         const x = bx + c * cell + cell / 2,
           y = by + r * cell + cell / 2,
           l = (r + c) % 2 === 0,
-          col = l ? 0xead8b7 : 0x8b5e3c;
+          col = l ? 0xeaf2f8 : 0x8fa9bf;
         const tile = this.add.rectangle(x, y, cell - 1, cell - 1, col);
         tile.setStrokeStyle(1, 0x000000, 0.12);
         tile.setInteractive();
@@ -4915,7 +4925,17 @@ class Main extends SoloEffects {
         tile.on('pointerout', () => tile.setFillStyle(col, 1));
         tile.on('pointerup', () => tile.setFillStyle(col, 1));
       }
-    this.add.rectangle(bx + (cols * cell) / 2, by + (rows * cell) / 2, cols * cell + 10, rows * cell + 10).setStrokeStyle(8, 0x5b4636);
+    this.add.rectangle(bx + (cols * cell) / 2, by + (rows * cell) / 2, cols * cell + 10, rows * cell + 10).setStrokeStyle(8, 0xdfeaf4);
+    // Snow piled along the arena rim: plain ellipses, never interactive, so
+    // taps still reach the tiles underneath.
+    for (const [dx, dy, dw, dh] of [
+      [bx + cols * cell * 0.2, by - 1, cell * 1.7, cell * 0.5],
+      [bx + cols * cell * 0.55, by + 2, cell * 2.2, cell * 0.55],
+      [bx + cols * cell * 0.86, by, cell * 1.4, cell * 0.45],
+      [bx + cols * cell * 0.32, by + rows * cell + 1, cell * 1.9, cell * 0.5],
+      [bx + cols * cell * 0.74, by + rows * cell - 2, cell * 1.6, cell * 0.45],
+    ])
+      this.add.ellipse(dx, dy, dw, dh, 0xf6fafd, 0.95);
     // Touch affordance: every currently legal cell glows while a card is
     // selected, because a finger gives no hover feedback.
     this.cellHi = [];

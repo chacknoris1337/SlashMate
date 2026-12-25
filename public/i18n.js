@@ -16,6 +16,14 @@ const RU_EN = new Map(Object.entries({
   'Сначала расширьте колоду': 'Add another card to your deck first',
   'Аккаунты и общий ELO\nтеперь в игре': 'Accounts and a shared ELO\nleaderboard are here',
   'Сохраняйте прогресс в облаке\nи начинайте рейтинг с 400 ELO.': 'Save your progress in the cloud\nand start at 400 ELO.',
+  'НОВОГОДНИЙ ИВЕНТ': 'NEW YEAR EVENT',
+  'Снег, шапки\nи подарки': 'Snow, hats\nand gifts',
+  'Играйте — и получайте\nподарки за каждый матч.': 'Play matches — and get\na gift after every one.',
+  'Снег, шапки и подарки': 'Snow, hats and gifts',
+  'Снег идёт на поле и в меню, у части призывов выпадает новогодняя шапка, а за каждый завершённый матч — подарок: жетоны, кристаллы или редкая фигура.':
+    'Snow falls on the field and in the menu, some summons wear a Santa hat, and every finished match drops a gift: tokens, crystals or a rare piece.',
+  'Сохраняйте прогресс в облаке: создайте аккаунт, чтобы участвовать в общей таблице. Новые игроки начинают с 400 ELO.':
+    'Save your progress in the cloud: create an account to join the shared leaderboard. New players start at 400 ELO.',
   'ОНЛАЙН': 'ONLINE',
   'СЕТЕВЫЕ БОИ': 'ONLINE BATTLES',
   'Аккаунты и общий ELO': 'Accounts and shared ELO',

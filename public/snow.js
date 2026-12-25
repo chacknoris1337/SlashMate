@@ -2,25 +2,28 @@
 // field and the menu. Each flake is a plain non-interactive circle driven
 // by two looping tweens (fall + sway), so taps always pass through to the
 // UI underneath and no per-frame code runs in the scene update.
+// `size` caps the flake radius, `speed` scales the fall and `alpha` caps the
+// opacity, so scenes can layer slow, close-to-the-camera flakes on top.
 import { W, H } from './rules.js';
 
-export function addSnow(scene, { count = 70, depth = 70 } = {}) {
-  const flakes = [];
+export function addSnow(scene, { count = 70, depth = 70, size = 4.2, speed = 1, alpha = 0.8 } = {}) {
+  const flakes = [],
+    minR = size * (1.6 / 4.2);
   for (let i = 0; i < count; i++) {
     const flake = scene.add
       .circle(
         Math.random() * W,
         -24 - Math.random() * H,
-        1.6 + Math.random() * 2.6,
+        minR + Math.random() * (size - minR),
         0xffffff,
-        0.3 + Math.random() * 0.5,
+        alpha * (0.375 + Math.random() * 0.625),
       )
       .setDepth(depth);
     // The start position sits above the screen, so each loop resets off-canvas.
     scene.tweens.add({
       targets: flake,
       y: H + 24,
-      duration: 7000 + Math.random() * 9000,
+      duration: (7000 + Math.random() * 9000) / speed,
       ease: 'Linear',
       repeat: -1,
     });
