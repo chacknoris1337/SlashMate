@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { rollHat, rollGift, HAT_CHANCE } from '../public/newyear.js';
 
 test('a summoned figure wears a santa hat 25% of the time', () => {
@@ -41,6 +41,13 @@ test('the New Year wiring reaches summons, sprites, results and the field', asyn
   assert.match(game, /Новогодний подарок — открыть/, 'the results screen can reveal it');
   assert.match(game, /const vr = 'snow'/, 'the menu backdrop snows for the New Year');
   assert.match(game, /addSnow\(this/, 'snow falls over the field and the menu');
+  assert.match(game, /addSnow\(this, \{ count: 75, depth: 900 \}\)/, 'menu snow floats in front of the UI');
+  assert.match(game, /col = l \? 0xeaf2f8 : 0x8fa9bf/, 'the arena uses a winter palette');
+  assert.match(game, /setStrokeStyle\(8, 0xdfeaf4\)/, 'the arena rim is snow-white');
+  assert.match(game, /add\.ellipse\(dx, dy, dw, dh, 0xf6fafd, 0\.95\)/, 'snow is piled along the arena rim');
+  assert.match(game, /НОВОГОДНИЙ ИВЕНТ/, 'the news announce the New Year event');
+  const banner = await stat(new URL('../public/news-banner.jpg', import.meta.url));
+  assert.ok(banner.size > 20000, 'the news banner carries the New Year art');
   const art = await read('art.js');
   assert.match(art, /New Year wreath/, 'the pawn wears a wreath');
   assert.match(art, /New Year garland/, 'the rook wears a garland');
