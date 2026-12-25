@@ -45,6 +45,8 @@ export class PieceSprite extends Phaser.GameObjects.Container {
       size = isKing ? 1.08 : this.cfg.size || 0.9,
       hMul = this.cfg.hMul || 1,
       sw = this.cfg.shadowW || 1;
+    this.pieceSize = size;
+    this.pieceHMul = hMul;
     const hy = isKing ? -CELL * 0.86 : this.cfg.hMul ? feet - CELL * size * hMul - 8 : -CELL * 0.66;
     this.shadowOuter = s.add.ellipse(0, feet, CELL * (isKing ? 1.15 : 0.92) * sw, CELL * 0.32, 0x000000, 0.15);
     this.cast = s.add
@@ -365,7 +367,56 @@ export class PieceSprite extends Phaser.GameObjects.Container {
       if (!this.swinging) this.sword.angle = this.rest;
     }
     if (this.sword2) this.sword2.angle = -f * 14;
+    if (this.hatG) this.hatG.scaleX = Math.abs(this.hatG.scaleX) * f;
     if (this.cfg.flip) this.sprite.scaleX = Math.abs(this.sprite.scaleX) * f;
+  }
+  // New Year hat: a floppy red cone with a white brim and pompom, drawn on
+  // top of the figure the moment the frame says this summon rolled one.
+  setHat() {
+    this.hatOn = true;
+    if (this.blindToken) return;
+    const s = this.scene,
+      sw = CELL * this.pieceSize,
+      sh = sw * this.pieceHMul,
+      y0 = -sh + sh * 0.16,
+      halfW = sw * 0.17;
+    const g = s.add.graphics();
+    // Phaser Graphics has no curve methods, so the floppy cone outline is a
+    // quadratic bezier sampled into short line segments.
+    const q = (p0, p1, p2, t) => {
+      const u = 1 - t;
+      return [
+        u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0],
+        u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1],
+      ];
+    };
+    const tip = [halfW * 1.5, y0 - sh * 0.34];
+    g.fillStyle(0xd8342c, 1);
+    g.beginPath();
+    g.moveTo(-halfW, y0);
+    g.lineTo(halfW, y0);
+    for (let i = 1; i <= 5; i++) {
+      const [px, py] = q([halfW, y0], [halfW * 1.1, y0 - sh * 0.2], tip, i / 5);
+      g.lineTo(px, py);
+    }
+    for (let i = 1; i <= 5; i++) {
+      const [px, py] = q(tip, [halfW * 0.3, y0 - sh * 0.24], [-halfW, y0], i / 5);
+      g.lineTo(px, py);
+    }
+    g.closePath();
+    g.fillPath();
+    g.fillStyle(0xffffff, 1);
+    g.fillRoundedRect(
+      -halfW - halfW * 0.2,
+      y0 - sh * 0.02,
+      halfW * 2 + halfW * 0.4,
+      Math.max(4, sh * 0.09),
+      Math.max(2, sh * 0.04),
+    );
+    g.fillCircle(halfW * 1.5, y0 - sh * 0.34, Math.max(3, halfW * 0.45));
+    g.scaleX = this.look;
+    this.hatG = g;
+    this.body.add(g);
   }
   swing() {
     if (this.swinging) {
@@ -561,6 +612,7 @@ export class PieceSprite extends Phaser.GameObjects.Container {
   }
 
   setState(data) {
+    if (data.hat && !this.hatOn) this.setHat();
     this.setLook(data.look);
     if (this.turretHead && Number.isFinite(data.aim)) this.turretHead.setRotation(data.aim);
     if (Number.isFinite(data.hp)) {
@@ -581,6 +633,7 @@ export class PieceSprite extends Phaser.GameObjects.Container {
       this.sprite.setAlpha(opacity);
       this.masterOutline?.setAlpha(opacity * 0.88);
       this.masterAdornment?.setAlpha(opacity);
+      this.hatG?.setAlpha(opacity);
     }
     this.moving = data.moving;
     this.dashing = data.dash;

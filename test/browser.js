@@ -208,7 +208,15 @@ try {
       ticket: sessionStorage.getItem('slashmate.match'),
     }));
     const { delta, eloB, gain, tokB } = player.result.reward;
-    assert.deepEqual(profile, { rating: 400 + delta + eloB, tokens: gain + tokB, ticket: null });
+    assert.equal(profile.rating, 400 + delta + eloB);
+    assert.equal(profile.ticket, null);
+    // Base rewards apply exactly once; a finished match may also drop one
+    // New Year gift of 10-24 tokens (crystal/figure gifts add no tokens).
+    const giftTokens = profile.tokens - (gain + tokB);
+    assert.ok(
+      giftTokens === 0 || (giftTokens >= 10 && giftTokens <= 24),
+      `unexpected token total ${profile.tokens} (base ${gain + tokB})`,
+    );
   }
   console.log('OK: surrender, same result, server rewards applied once');
   b.queued = null;

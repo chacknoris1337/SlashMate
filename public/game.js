@@ -44,6 +44,8 @@ import { SoloEffects, CHALLENGERS } from './solo.js';
 import { modeScene, drawCrate, prepareArt } from './art.js';
 import { makeButton } from './buttons.js';
 import { clearStarterMasteryForCraft, findCraftRecipe } from './crafting.js';
+import { addSnow } from './snow.js';
+import { rollGift } from './newyear.js';
 import {
   ACHIEVEMENTS,
   ACHIEVEMENT_MODES,
@@ -1023,7 +1025,8 @@ function animBg(s, warm, red) {
   else if (warm) ts.setTint(0xe0c090);
   s.bgTile = ts;
   const variants = ['pieces', 'orbs', 'stars', 'rain', 'aurora', 'embers', 'snow'];
-  const vr = Phaser.Utils.Array.GetRandom(variants);
+  // New Year: heavy snow instead of a random backdrop variant.
+  const vr = 'snow';
   if (vr !== 'pieces') {
     bgVariant(
       s,
@@ -1170,7 +1173,7 @@ function bgVariant(s, v, pal) {
       sway(o, 60, 900, 2000);
     }
   } else {
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 110; i++) {
       const o = s.add.circle(R(0, W), R(-20, H), R(2, 5), 0xffffff, F(0.15, 0.5)).setDepth(-80);
       loopY(o, H + 30, -30, R(7000, 15000));
       sway(o, 50, 1500, 3200);
@@ -1285,6 +1288,7 @@ class Lobby extends Phaser.Scene {
   create() {
     fitCam(this);
     animBg(this, false);
+    addSnow(this, { count: 55 });
     this.content = this.add.container(0, 0);
     this.buildNav();
     addMute(this, W - 90, 26, { top: 6, bottom: 2, x: 8 });
@@ -4712,6 +4716,7 @@ class Main extends SoloEffects {
   create() {
     fitCam(this);
     animBg(this, true, !!this.challenger);
+    addSnow(this);
     this.board();
     this.worldView = new BattleView(this, this.mySide, !!(this.net || this.yandexMatch), this.net?.info?.format || 'duel');
     this.ui();
@@ -5700,6 +5705,32 @@ class Main extends SoloEffects {
       softErr(e);
     }
   }
+  // New Year: every finished match hides a gift with tokens, crystals or a
+  // brand-new figure. The reward is applied immediately; the results screen
+  // only reveals it, so leaving early never loses the present.
+  grantNewYearGift() {
+    const gift = rollGift();
+    if (gift.kind === 'figure') {
+      const pool = ALL.filter((t) => !owned.has(t) && !TYPES[t].craftOnly);
+      if (pool.length) {
+        gift.type = weightedPick(pool);
+        owned.add(gift.type);
+        saveOwned();
+        syncAchievementMilestones(this);
+      } else {
+        gift.kind = 'tokens';
+        gift.amount = 15;
+      }
+    }
+    if (gift.kind === 'tokens') {
+      tokens += gift.amount;
+      saveTokens();
+    } else if (gift.kind === 'crystals') {
+      crystals += gift.amount;
+      saveCrystals();
+    }
+    return gift;
+  }
   end(result) {
     if (this.over) return;
     this.closeDrawOffer();
@@ -5765,6 +5796,8 @@ class Main extends SoloEffects {
       tokens += gain + tokB;
       saveTokens();
     }
+    // New Year gift: one per finished match, revealed on the results screen.
+    const gift = cz || repeated ? null : this.grantNewYearGift();
     if (this.yandexMatch && !this.yandexSessionPushed) {
       this.yandexSessionPushed = true;
       void pushYandexMultiplayerSession(elo, wins);
@@ -5970,6 +6003,48 @@ class Main extends SoloEffects {
       size: '26px',
     });
     [b1.box, b1.txt, b2.box, b2.txt].forEach((o) => o.setDepth(125));
+    if (gift) {
+      const gy = H / 2 + 230;
+      const icon = this.add.graphics().setDepth(125);
+      icon.fillStyle(0xd8342c, 1);
+      icon.fillRoundedRect(W / 2 - 214, gy - 16, 44, 32, 5);
+      icon.fillStyle(0xffd166, 1);
+      icon.fillRect(W / 2 - 195, gy - 16, 6, 32);
+      icon.fillRect(W / 2 - 214, gy - 4, 44, 6);
+      icon.fillCircle(W / 2 - 199, gy - 17, 6);
+      icon.fillCircle(W / 2 - 187, gy - 17, 6);
+      const giftBox = this.add
+        .rectangle(W / 2, gy, 460, 46, 0x2a3144, 0.92)
+        .setStrokeStyle(3, 0xd7a943)
+        .setDepth(124)
+        .setInteractive({ useHandCursor: true });
+      const giftLabel = this.add
+        .text(W / 2 - 166, gy, 'Новогодний подарок — открыть', {
+          fontFamily: 'Georgia, serif',
+          fontSize: '18px',
+          fontStyle: 'bold',
+          color: '#f2dfb4',
+          stroke: '#171b22',
+          strokeThickness: 4,
+        })
+        .setOrigin(0, 0.5)
+        .setDepth(125);
+      let giftOpened = false;
+      giftBox.on('pointerdown', () => {
+        if (giftOpened) return;
+        giftOpened = true;
+        SFX.play('crate');
+        const text =
+          gift.kind === 'tokens'
+            ? `+${gift.amount} жетонов (всего ${tokens})`
+            : gift.kind === 'crystals'
+              ? `+${gift.amount} кристаллов (всего ${crystals})`
+              : `Новая фигура: ${TYPES[gift.type].name}`;
+        giftLabel.setText(text).setColor('#9be3b0');
+        giftBox.setStrokeStyle(3, 0x7be39a);
+        this.time.delayedCall(260, () => SFX.play('reveal'));
+      });
+    }
   }
 }
 if (cheatOn) toggleCheat();
